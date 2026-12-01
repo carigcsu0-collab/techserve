@@ -177,6 +177,7 @@ class _DownloadAdapter implements HttpClientAdapter {
             200,
             headers: {
               Headers.contentTypeHeader: ['application/octet-stream'],
+              Headers.contentLengthHeader: ['3'],
             },
           )
         : ResponseBody.fromString(
@@ -324,11 +325,15 @@ void main() {
       expect((await api.offlineCourseStatus(5)).downloaded, isFalse);
       mediaAdapter.failMedia = false;
       final progress = <int>[];
+      final fileProgress = <(int, int, int, int)>[];
       await api.downloadOfflineCourse(
         5,
         onProgress: (done, _) => progress.add(done),
+        onFileProgress: (done, total, received, bytes) =>
+            fileProgress.add((done, total, received, bytes)),
       );
       expect(progress, [0, 1, 2]);
+      expect(fileProgress, contains((1, 2, 3, 3)));
       expect((await api.offlineCourseStatus(5)).downloaded, isTrue);
       expect(
         await media.find(1, 1, 'https://example.test/first.mp4'),

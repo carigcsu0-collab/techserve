@@ -1,16 +1,20 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:chewie/chewie.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shimmer/shimmer.dart';
 import 'package:video_player/video_player.dart';
 
 import '../models/lesson.dart';
+import '../providers/offline_download_provider.dart';
 import '../services/offline_media.dart';
+import 'offline_download_status_tile.dart';
 
 /// Renders the lesson media: chewie video player or cached network image.
-class LessonMedia extends StatefulWidget {
+class LessonMedia extends ConsumerStatefulWidget {
   final Lesson lesson;
   final int? offlineUserId;
   final bool courseDownloaded;
@@ -23,17 +27,16 @@ class LessonMedia extends StatefulWidget {
   });
 
   @override
-  State<LessonMedia> createState() => _LessonMediaState();
+  ConsumerState<LessonMedia> createState() => _LessonMediaState();
 }
 
-class _LessonMediaState extends State<LessonMedia> {
+class _LessonMediaState extends ConsumerState<LessonMedia> {
   VideoPlayerController? _videoController;
   ChewieController? _chewieController;
   Object? _error;
   final _offlineMedia = OfflineMediaStore();
   bool _downloaded = false;
-  bool _downloading = false;
-  double? _downloadProgress;
+  bool _removing = false;
   int _generation = 0;
   File? _imageFile;
 
@@ -64,7 +67,7 @@ class _LessonMediaState extends State<LessonMedia> {
     setState(() {
       _error = null;
       _downloaded = false;
-      _downloading = false;
+      _removing = false;
       _imageFile = null;
     });
     if (widget.lesson.isVideo && widget.lesson.mediaUrl != null) {
@@ -127,37 +130,33 @@ class _LessonMediaState extends State<LessonMedia> {
   Future<void> _toggleDownload() async {
     final userId = widget.offlineUserId;
     final url = widget.lesson.mediaUrl;
-    if (userId == null || url == null || _downloading) return;
+    if (userId == null ||
+        url == null ||
+        _removing ||
+        ref.read(offlineDownloadProvider)?.running == true ||
+        ref.read(offlineRemovalInProgressProvider)) {
+      return;
+    }
     final lessonId = widget.lesson.id;
-    final generation = _generation;
-    setState(() {
-      _downloading = true;
-      _downloadProgress = null;
-    });
-    try {
-      if (_downloaded) {
-        await _offlineMedia.remove(userId, lessonId, url);
-      } else {
-        await _offlineMedia.download(
-          userId,
-          lessonId,
-          url,
-          onProgress: (received, total) {
-            if (mounted && generation == _generation && total > 0) {
-              setState(() => _downloadProgress = received / total);
-            }
-          },
-        );
-      }
-      if (!mounted || generation != _generation) return;
-      setState(() => _downloaded = !_downloaded);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            _downloaded ? 'Video downloaded.' : 'Download removed.',
-          ),
-        ),
+    if (!_downloaded) {
+      unawaited(
+        ref
+            .read(offlineDownloadProvider.notifier)
+            .downloadVideo(userId, lessonId, url),
       );
+      return;
+    }
+    final generation = _generation;
+    final removal = ref.read(offlineRemovalInProgressProvider.notifier);
+    removal.state = true;
+    setState(() => _removing = true);
+    try {
+      await _offlineMedia.remove(userId, lessonId, url);
+      if (!mounted || generation != _generation) return;
+      setState(() => _downloaded = false);
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Download removed.')));
     } catch (error) {
       if (mounted && generation == _generation) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -165,14 +164,15 @@ class _LessonMediaState extends State<LessonMedia> {
         );
       }
     } finally {
+      removal.state = false;
       if (mounted && generation == _generation) {
-        setState(() => _downloading = false);
+        setState(() => _removing = false);
       }
     }
   }
 
   void _retryVideo() {
-    if (_downloading) return;
+    if (_removing) return;
     final url = widget.lesson.mediaUrl;
     if (url == null) return;
     _generation++;
@@ -197,6 +197,23 @@ class _LessonMediaState extends State<LessonMedia> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<OfflineDownloadStatus?>(offlineDownloadProvider, (
+      previous,
+      next,
+    ) {
+      if (previous?.running == true &&
+          next?.running == false &&
+          next?.error == null &&
+          next?.userId == widget.offlineUserId &&
+          next?.lessonId == widget.lesson.id) {
+        setState(() => _downloaded = true);
+      }
+    });
+    final download = ref.watch(offlineDownloadProvider);
+    final removing = ref.watch(offlineRemovalInProgressProvider);
+    final visibleDownload = download?.userId == widget.offlineUserId
+        ? download
+        : null;
     final url = widget.lesson.mediaUrl;
 
     if (url == null) {
@@ -257,18 +274,19 @@ class _LessonMediaState extends State<LessonMedia> {
       mainAxisSize: MainAxisSize.min,
       children: [
         player,
+        if (visibleDownload != null)
+          OfflineDownloadStatusTile(
+            status: visibleDownload,
+            onDismiss: ref.read(offlineDownloadProvider.notifier).dismiss,
+          ),
         if (widget.offlineUserId != null && !widget.courseDownloaded)
-          _downloading
-              ? LinearProgressIndicator(value: _downloadProgress)
-              : TextButton.icon(
-                  onPressed: _toggleDownload,
-                  icon: Icon(
-                    _downloaded ? Icons.delete_outline : Icons.download,
-                  ),
-                  label: Text(
-                    _downloaded ? 'Remove download' : 'Download video',
-                  ),
-                ),
+          TextButton.icon(
+            onPressed: _removing || removing || download?.running == true
+                ? null
+                : _toggleDownload,
+            icon: Icon(_downloaded ? Icons.delete_outline : Icons.download),
+            label: Text(_downloaded ? 'Remove download' : 'Download video'),
+          ),
       ],
     );
   }

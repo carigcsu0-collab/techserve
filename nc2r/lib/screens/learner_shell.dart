@@ -6,10 +6,12 @@ import '../models/qualification.dart';
 import '../providers/api_provider.dart';
 import '../providers/auth_provider.dart';
 import '../providers/lesson_provider.dart';
+import '../providers/offline_download_provider.dart';
 import '../services/error_messages.dart';
 import '../widgets/app_drawer.dart';
 import '../widgets/app_page_route.dart';
 import '../widgets/qualification_card.dart';
+import '../widgets/offline_download_status_tile.dart';
 import 'certificate_screen.dart';
 import 'lesson_detail_screen.dart';
 import 'profile_screen.dart';
@@ -103,6 +105,7 @@ class _HomeTab extends ConsumerWidget {
     final user = ref.watch(authProvider).value;
     final lessons = ref.watch(lessonProvider);
     final qualifications = ref.watch(qualificationsProvider);
+    final download = ref.watch(offlineDownloadProvider);
 
     return Scaffold(
       drawer: const AppDrawer(),
@@ -152,6 +155,11 @@ class _HomeTab extends ConsumerWidget {
                       subtitle: Text(error),
                     ),
             ),
+            if (download != null && download.userId == user?.id)
+              OfflineDownloadStatusTile(
+                status: download,
+                onDismiss: ref.read(offlineDownloadProvider.notifier).dismiss,
+              ),
             _asyncBody(
               value: lessons,
               onRetry: () => ref.invalidate(lessonProvider),

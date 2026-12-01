@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nc2r/models/lesson.dart';
 import 'package:nc2r/widgets/lesson_media.dart';
@@ -75,18 +76,20 @@ void main() {
     });
 
     await tester.pumpWidget(
-      const MaterialApp(
-        home: Scaffold(
-          body: LessonMedia(
-            lesson: Lesson(
-              id: 1,
-              title: 'Lesson',
-              description: '',
-              mediaUrl: 'https://example.test/video.mp4',
-              mediaType: 'video',
-              orderIndex: 1,
-              isUnlocked: true,
-              isCompleted: false,
+      const ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(
+            body: LessonMedia(
+              lesson: Lesson(
+                id: 1,
+                title: 'Lesson',
+                description: '',
+                mediaUrl: 'https://example.test/video.mp4',
+                mediaType: 'video',
+                orderIndex: 1,
+                isUnlocked: true,
+                isCompleted: false,
+              ),
             ),
           ),
         ),
@@ -148,20 +151,22 @@ void main() {
     });
 
     await tester.pumpWidget(
-      const MaterialApp(
-        home: Scaffold(
-          body: LessonMedia(
-            offlineUserId: 1,
-            courseDownloaded: true,
-            lesson: Lesson(
-              id: 1,
-              title: 'Lesson',
-              description: '',
-              mediaUrl: url,
-              mediaType: 'video',
-              orderIndex: 1,
-              isUnlocked: true,
-              isCompleted: false,
+      const ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(
+            body: LessonMedia(
+              offlineUserId: 1,
+              courseDownloaded: true,
+              lesson: Lesson(
+                id: 1,
+                title: 'Lesson',
+                description: '',
+                mediaUrl: url,
+                mediaType: 'video',
+                orderIndex: 1,
+                isUnlocked: true,
+                isCompleted: false,
+              ),
             ),
           ),
         ),

@@ -1,6 +1,4 @@
-import 'dart:io';
-
-import 'package:dio/dio.dart';
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,9 +7,11 @@ import '../models/qualification.dart';
 import '../providers/api_provider.dart';
 import '../providers/auth_provider.dart';
 import '../providers/lesson_provider.dart';
+import '../providers/offline_download_provider.dart';
 import '../services/error_messages.dart';
 import '../widgets/app_page_route.dart';
 import '../widgets/lesson_tile.dart';
+import '../widgets/offline_download_status_tile.dart';
 import '../widgets/shimmer_lesson_list.dart';
 import 'lesson_detail_screen.dart';
 import 'exam_screen.dart';
@@ -33,9 +33,7 @@ class QualificationDetailScreen extends ConsumerStatefulWidget {
 
 class _QualificationDetailScreenState
     extends ConsumerState<QualificationDetailScreen> {
-  bool _downloading = false;
-  int _completed = 0;
-  int _total = 0;
+  bool _removing = false;
 
   Future<void> _download() async {
     final confirmed = await showDialog<bool>(
@@ -44,7 +42,8 @@ class _QualificationDetailScreenState
         title: const Text('Download for offline use?'),
         content: const Text(
           'This downloads the course, its media and assessments to this device. '
-          'It may use significant storage and data.',
+          'It may use significant storage and data. Downloads continue when '
+          'you minimize the app.',
         ),
         actions: [
           TextButton(
@@ -59,53 +58,24 @@ class _QualificationDetailScreenState
       ),
     );
     if (confirmed != true || !mounted) return;
-    setState(() {
-      _downloading = true;
-      _completed = 0;
-      _total = 0;
-    });
-    try {
-      await ref
-          .read(apiServiceProvider)
-          .downloadOfflineCourse(
-            widget.qualificationId,
-            onProgress: (completed, total) {
-              if (mounted) {
-                setState(() {
-                  _completed = completed;
-                  _total = total;
-                });
-              }
-            },
-          );
-      if (!mounted) return;
-      ref.invalidate(offlineCourseStatusProvider(widget.qualificationId));
-      ref.invalidate(qualificationDetailProvider(widget.qualificationId));
-      ref.invalidate(qualificationsProvider);
-      await ref.read(lessonProvider.notifier).refresh();
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Course downloaded for offline use.')),
-        );
-      }
-    } catch (error) {
-      if (mounted) {
-        final message = switch (error) {
-          FormatException() => error.message,
-          StateError() => error.message,
-          FileSystemException() =>
-            'Could not save the media. Check device storage.',
-          DioException() =>
-            'Could not download the media. Check the connection and video URL.',
-          _ => friendlyError(error),
-        };
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Download failed: $message')));
-      }
-    } finally {
-      if (mounted) setState(() => _downloading = false);
+    if (ref.read(offlineDownloadProvider)?.running == true ||
+        ref.read(offlineRemovalInProgressProvider)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Please wait for the current offline operation to finish.',
+          ),
+        ),
+      );
+      return;
     }
+    final userId = ref.read(authProvider).value?.id;
+    if (userId == null) return;
+    unawaited(
+      ref
+          .read(offlineDownloadProvider.notifier)
+          .downloadCourse(userId, widget.qualificationId),
+    );
   }
 
   Future<void> _sync() async {
@@ -180,7 +150,20 @@ class _QualificationDetailScreenState
       ),
     );
     if (confirmed != true || !mounted) return;
-    setState(() => _downloading = true);
+    if (ref.read(offlineDownloadProvider)?.running == true ||
+        ref.read(offlineRemovalInProgressProvider)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Please wait for the current offline operation to finish.',
+          ),
+        ),
+      );
+      return;
+    }
+    final removal = ref.read(offlineRemovalInProgressProvider.notifier);
+    removal.state = true;
+    setState(() => _removing = true);
     try {
       await api.removeOfflineCourse(
         widget.qualificationId,
@@ -206,7 +189,8 @@ class _QualificationDetailScreenState
         );
       }
     } finally {
-      if (mounted) setState(() => _downloading = false);
+      removal.state = false;
+      if (mounted) setState(() => _removing = false);
     }
   }
 
@@ -221,6 +205,13 @@ class _QualificationDetailScreenState
     final status = supported
         ? ref.watch(offlineCourseStatusProvider(qualificationId))
         : null;
+    final download = ref.watch(offlineDownloadProvider);
+    final visibleDownload =
+        download?.userId == ref.watch(authProvider).value?.id ? download : null;
+    final busy =
+        _removing ||
+        download?.running == true ||
+        ref.watch(offlineRemovalInProgressProvider);
 
     return Scaffold(
       appBar: AppBar(
@@ -229,13 +220,13 @@ class _QualificationDetailScreenState
           if (supported && (status?.value?.pending ?? 0) > 0)
             IconButton(
               tooltip: 'Sync offline progress',
-              onPressed: _downloading ? null : _sync,
+              onPressed: busy ? null : _sync,
               icon: const Icon(Icons.sync),
             ),
           if (supported && status?.value?.downloaded == true)
             IconButton(
               tooltip: 'Remove offline course',
-              onPressed: _downloading ? null : _removeDownload,
+              onPressed: busy ? null : _removeDownload,
               icon: const Icon(Icons.delete_outline),
             ),
           if (supported)
@@ -243,7 +234,7 @@ class _QualificationDetailScreenState
               tooltip: status?.value?.downloaded == true
                   ? 'Update offline course'
                   : 'Download course',
-              onPressed: _downloading ? null : _download,
+              onPressed: busy ? null : _download,
               icon: Icon(
                 status?.value?.downloaded == true
                     ? Icons.download_done
@@ -287,16 +278,10 @@ class _QualificationDetailScreenState
                         subtitle: Text(error),
                       ),
               ),
-              if (_downloading)
-                ListTile(
-                  title: Text(
-                    _total == 0
-                        ? 'Preparing download'
-                        : 'Downloading course media: $_completed of $_total',
-                  ),
-                  subtitle: LinearProgressIndicator(
-                    value: _total == 0 ? null : _completed / _total,
-                  ),
+              if (visibleDownload != null)
+                OfflineDownloadStatusTile(
+                  status: visibleDownload,
+                  onDismiss: ref.read(offlineDownloadProvider.notifier).dismiss,
                 ),
               if (status?.hasError == true)
                 ListTile(title: Text(friendlyError(status!.error!))),

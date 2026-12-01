@@ -133,7 +133,14 @@ class ApiService {
   Future<void> downloadOfflineCourse(
     int id, {
     void Function(int completed, int total)? onProgress,
+    void Function(int completed, int total, int received, int bytes)?
+    onFileProgress,
+    CancelToken? cancelToken,
   }) async {
+    void checkCancelled() {
+      if (cancelToken?.isCancelled == true) throw cancelToken!.cancelError!;
+    }
+
     final userId = _offlineUserId;
     if (userId == null) {
       throw StateError('Offline courses require Android sign-in.');
@@ -144,9 +151,11 @@ class ApiService {
         isConnectionFailure: true,
       );
     }
+    checkCancelled();
     final previous = await _offlineCourses.course(userId, id);
     final revision = (previous?['revision'] as int?) ?? 0;
     final package = await _get('/qualifications/$id/offline');
+    checkCancelled();
     final detail = package['detail'] as Map<String, dynamic>;
     final lessons = (detail['lessons'] as List).cast<Map<String, dynamic>>();
     final files = lessons
@@ -154,6 +163,7 @@ class ApiService {
         .toList();
     onProgress?.call(0, files.length);
     for (var index = 0; index < files.length; index++) {
+      checkCancelled();
       if (_offlineUserId != userId) {
         throw StateError('The signed-in user changed.');
       }
@@ -161,10 +171,19 @@ class ApiService {
       final lessonId = lesson['id'] as int;
       final url = lesson['media_url'] as String;
       if (await _offlineMedia.find(userId, lessonId, url) == null) {
-        await _offlineMedia.download(userId, lessonId, url);
+        onFileProgress?.call(index, files.length, 0, -1);
+        await _offlineMedia.download(
+          userId,
+          lessonId,
+          url,
+          onProgress: (received, bytes) =>
+              onFileProgress?.call(index, files.length, received, bytes),
+          cancelToken: cancelToken,
+        );
       }
       onProgress?.call(index + 1, files.length);
     }
+    checkCancelled();
     if (_offlineUserId != userId) {
       throw StateError('The signed-in user changed.');
     }

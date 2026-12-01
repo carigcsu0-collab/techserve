@@ -6,6 +6,11 @@ Sign in online, open a qualification, and use the download icon to save its
 lessons, media, quizzes and exams. Reopen the app on the same account to study
 offline. The app queues assessment results and progress and retries syncing
 while open; certificates are issued by the server after synchronization.
+Course and individual video downloads continue when you navigate away or
+minimize the Android app. Their per-file progress appears in the app and, if
+notification permission is granted, in an Android notification. Only one
+download can run at a time. If the app is closed, force-stopped, or interrupted
+by Android, start the download again; completed files are reused.
 Use the sync button or check the offline warning if a result cannot be synced.
 Updating a download requires all pending results to sync first.
 The remove icon deletes the offline copy; removing it with pending results

@@ -40,6 +40,7 @@ class OfflineMediaStore {
     int lessonId,
     String url, {
     void Function(int received, int total)? onProgress,
+    CancelToken? cancelToken,
   }) async {
     final uri = Uri.parse(url);
     if (uri.scheme != 'https' && uri.scheme != 'http') {
@@ -62,6 +63,7 @@ class OfflineMediaStore {
         url,
         temporary.path,
         onReceiveProgress: onProgress,
+        cancelToken: cancelToken,
       );
       final contentType = response.headers.value(Headers.contentTypeHeader);
       if (contentType != null &&
