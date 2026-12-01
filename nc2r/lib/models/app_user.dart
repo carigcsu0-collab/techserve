@@ -37,6 +37,18 @@ class AppUser {
     );
   }
 
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'email': email,
+    'role': role,
+    'certificate_url': certificateUrl,
+    'avatar_url': avatarUrl,
+    'bio': bio,
+    'phone': phone,
+    'location': location,
+  };
+
   AppUser copyWith({String? certificateUrl}) {
     return AppUser(
       id: id,

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -129,6 +131,31 @@ class _AuthGateState extends ConsumerState<AuthGate>
     final notifier = ref.read(refreshTickProvider.notifier);
     notifier.setActive(active);
     if (active && mounted) {
+      unawaited(
+        ref
+            .read(authProvider.notifier)
+            .recordActivity()
+            .then((valid) {
+              if (!valid && mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text(
+                      'Session expired after three days of inactivity. Sign in online.',
+                    ),
+                  ),
+                );
+              }
+            })
+            .catchError((Object error, StackTrace stack) {
+              FlutterError.reportError(
+                FlutterErrorDetails(
+                  exception: error,
+                  stack: stack,
+                  library: 'offline session',
+                ),
+              );
+            }),
+      );
       notifier.pulse();
       UpdateService.checkAndPrompt(context);
     }

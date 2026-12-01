@@ -1,6 +1,10 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io' show File;
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/admin_models.dart';
 import '../models/app_user.dart';
@@ -11,6 +15,8 @@ import '../models/question.dart';
 import '../models/quiz.dart';
 import '../models/quiz_result.dart';
 import '../models/quiz_submission.dart';
+import 'offline_course_store.dart';
+import 'offline_media.dart';
 
 /// Wraps a failed request with its HTTP status code (when available) so
 /// callers can distinguish e.g. a 404 ("not found yet") from a real
@@ -21,8 +27,14 @@ class ApiException implements Exception {
 
   /// Machine-readable reason from the API (e.g. `email_unverified`).
   final String? code;
+  final bool isConnectionFailure;
 
-  const ApiException(this.message, {this.statusCode, this.code});
+  const ApiException(
+    this.message, {
+    this.statusCode,
+    this.code,
+    this.isConnectionFailure = false,
+  });
 
   bool get isNotFound => statusCode == 404;
 
@@ -41,23 +53,246 @@ class ApiService {
   }
 
   final Dio _dio;
+  final OfflineCourseStore _offlineCourses;
+  final OfflineMediaStore _offlineMedia;
+  int? _cacheUserId;
+  Future<bool>? _syncing;
+  bool _removingCourse = false;
+  String? latestSyncedCertificate;
+  final ValueNotifier<String?> offlineSyncError = ValueNotifier(null);
 
-  ApiService()
-    : _dio = Dio(
-        BaseOptions(
-          baseUrl: baseUrl,
-          headers: {'Accept': 'application/json'},
-          connectTimeout: const Duration(seconds: 10),
-          receiveTimeout: const Duration(seconds: 15),
-        ),
-      );
+  ApiService({
+    Dio? dio,
+    OfflineCourseStore? offlineCourses,
+    OfflineMediaStore? offlineMedia,
+  }) : _dio =
+           dio ??
+           Dio(
+             BaseOptions(
+               baseUrl: baseUrl,
+               headers: {'Accept': 'application/json'},
+               connectTimeout: const Duration(seconds: 10),
+               receiveTimeout: const Duration(seconds: 15),
+             ),
+           ),
+       _offlineCourses = offlineCourses ?? OfflineCourseStore(baseUrl),
+       _offlineMedia = offlineMedia ?? OfflineMediaStore();
 
   void setToken(String? token) {
     if (token == null) {
       _dio.options.headers.remove('Authorization');
+      _cacheUserId = null;
+      latestSyncedCertificate = null;
+      offlineSyncError.value = null;
     } else {
       _dio.options.headers['Authorization'] = 'Bearer $token';
     }
+  }
+
+  void setCurrentUser(int id) {
+    if (_cacheUserId != id) {
+      latestSyncedCertificate = null;
+      offlineSyncError.value = null;
+    }
+    _cacheUserId = id;
+  }
+
+  int? get _offlineUserId =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android
+      ? _cacheUserId
+      : null;
+
+  Future<List<Map<String, dynamic>>> _downloadedCourses() async {
+    final userId = _offlineUserId;
+    return userId == null ? [] : _offlineCourses.courses(userId);
+  }
+
+  Future<Map<String, dynamic>?> _courseFor(
+    bool Function(Map<String, dynamic>) matches,
+  ) async {
+    for (final course in await _downloadedCourses()) {
+      if (matches(course)) return course;
+    }
+    return null;
+  }
+
+  int _courseId(Map<String, dynamic> course) =>
+      course['detail']['qualification']['id'] as int;
+
+  Future<({bool downloaded, int pending})> offlineCourseStatus(int id) async {
+    final userId = _offlineUserId;
+    final course = userId == null
+        ? null
+        : await _offlineCourses.course(userId, id);
+    return (
+      downloaded: course != null,
+      pending: course == null ? 0 : (course['pending'] as List).length,
+    );
+  }
+
+  Future<void> downloadOfflineCourse(
+    int id, {
+    void Function(int completed, int total)? onProgress,
+  }) async {
+    final userId = _offlineUserId;
+    if (userId == null) {
+      throw StateError('Offline courses require Android sign-in.');
+    }
+    if (!await syncOfflineActions()) {
+      throw const ApiException(
+        'Connect to the internet to download a course.',
+        isConnectionFailure: true,
+      );
+    }
+    final previous = await _offlineCourses.course(userId, id);
+    final revision = (previous?['revision'] as int?) ?? 0;
+    final package = await _get('/qualifications/$id/offline');
+    final detail = package['detail'] as Map<String, dynamic>;
+    final lessons = (detail['lessons'] as List).cast<Map<String, dynamic>>();
+    final files = lessons
+        .where((lesson) => lesson['media_url'] != null)
+        .toList();
+    onProgress?.call(0, files.length);
+    for (var index = 0; index < files.length; index++) {
+      if (_offlineUserId != userId) {
+        throw StateError('The signed-in user changed.');
+      }
+      final lesson = files[index];
+      final lessonId = lesson['id'] as int;
+      final url = lesson['media_url'] as String;
+      if (await _offlineMedia.find(userId, lessonId, url) == null) {
+        await _offlineMedia.download(userId, lessonId, url);
+      }
+      onProgress?.call(index + 1, files.length);
+    }
+    if (_offlineUserId != userId) {
+      throw StateError('The signed-in user changed.');
+    }
+    await _offlineCourses.save(userId, id, package, expectedRevision: revision);
+  }
+
+  Future<void> removeOfflineCourse(
+    int id, {
+    required bool discardPending,
+  }) async {
+    final userId = _offlineUserId;
+    if (userId == null) {
+      throw const ApiException('Sign in to manage offline courses.');
+    }
+    if (_syncing != null || _removingCourse) {
+      throw const ApiException(
+        'Please wait for offline synchronization to finish.',
+      );
+    }
+    _removingCourse = true;
+    try {
+      await _offlineCourses.remove(
+        userId,
+        id,
+        discardPending: discardPending,
+        removeMedia: (course) async {
+          for (final item in course['detail']['lessons'] as List) {
+            final lesson = item as Map<String, dynamic>;
+            final url = lesson['media_url'] as String?;
+            if (url != null) {
+              await _offlineMedia.remove(userId, lesson['id'] as int, url);
+            }
+          }
+        },
+      );
+      offlineSyncError.value = null;
+    } finally {
+      _removingCourse = false;
+    }
+  }
+
+  /// Returns false when offline or while a course is being removed. Other
+  /// failures remain visible, and queued actions are retained for retry.
+  Future<bool> syncOfflineActions() {
+    if (_removingCourse) return Future.value(false);
+    final current = _syncing;
+    if (current != null) return current;
+    final future = _syncOfflineActions();
+    _syncing = future;
+    return future
+        .then(
+          (result) {
+            if (result) offlineSyncError.value = null;
+            return result;
+          },
+          onError: (Object error, StackTrace stack) {
+            offlineSyncError.value = error is ApiException
+                ? error.message
+                : 'Offline progress could not be synchronized.';
+            Error.throwWithStackTrace(error, stack);
+          },
+        )
+        .whenComplete(() {
+          if (identical(_syncing, future)) _syncing = null;
+        });
+  }
+
+  void _syncForRead() {
+    unawaited(
+      syncOfflineActions().catchError((Object error, StackTrace stack) {
+        if (error is! ApiException) {
+          FlutterError.reportError(
+            FlutterErrorDetails(
+              exception: error,
+              stack: stack,
+              library: 'offline synchronization',
+            ),
+          );
+        }
+        return false;
+      }),
+    );
+  }
+
+  Future<bool> _syncOfflineActions() async {
+    final userId = _offlineUserId;
+    if (userId == null) return true;
+    for (final course in await _offlineCourses.courses(userId)) {
+      final courseId = _courseId(course);
+      final pending = (course['pending'] as List).cast<Map<String, dynamic>>();
+      for (final action in pending) {
+        if (_offlineUserId != userId) {
+          throw StateError('The signed-in user changed.');
+        }
+        final payload = Map<String, dynamic>.from(action)..remove('expected');
+        try {
+          final response = await _dio.post('/offline/actions', data: payload);
+          final result =
+              (response.data as Map<String, dynamic>)['result']
+                  as Map<String, dynamic>;
+          final expected = action['expected'] as Map<String, dynamic>;
+          if (expected.entries.any(
+            (entry) => result[entry.key] != entry.value,
+          )) {
+            throw const ApiException(
+              'The server graded an offline result differently. Progress is retained; contact support before syncing.',
+            );
+          }
+          if (_offlineUserId != userId) {
+            throw StateError('The signed-in user changed.');
+          }
+          final certificate = result['certificate_url'];
+          if (certificate is String) latestSyncedCertificate = certificate;
+          await _offlineCourses.acknowledge(
+            userId,
+            courseId,
+            action['action_id'] as String,
+          );
+        } on DioException catch (error) {
+          if (_isConnectionFailure(error)) return false;
+          throw ApiException(
+            'Could not sync offline progress: ${_message(error)}',
+            statusCode: error.response?.statusCode,
+          );
+        }
+      }
+    }
+    return true;
   }
 
   // ---- Auth ----
@@ -83,7 +318,11 @@ class ApiService {
   ) async {
     final data = await _post('/verify-email', {'email': email, 'code': code});
     if (data['password_required'] == true) {
-      return (user: null, token: null, setupToken: data['setup_token'] as String);
+      return (
+        user: null,
+        token: null,
+        setupToken: data['setup_token'] as String,
+      );
     }
     final auth = _authPayload(data);
     return (user: auth.user, token: auth.token, setupToken: null);
@@ -180,28 +419,84 @@ class ApiService {
   // ---- Lessons ----
 
   Future<List<Lesson>> fetchLessons() async {
-    final data = await _get('/lessons');
-    return (data['lessons'] as List<dynamic>)
-        .map((l) => Lesson.fromJson(l as Map<String, dynamic>))
-        .toList();
+    _syncForRead();
+    final courses = await _downloadedCourses();
+    List<Lesson> lessons;
+    try {
+      final hasPending = courses.any(
+        (course) => (course['pending'] as List).isNotEmpty,
+      );
+      final userId = _offlineUserId;
+      final data = hasPending && userId != null
+          ? await _cached('/lessons', userId)
+          : await _get('/lessons');
+      lessons = ((data?['lessons'] as List<dynamic>?) ?? [])
+          .map((l) => Lesson.fromJson(l as Map<String, dynamic>))
+          .toList();
+    } on ApiException catch (error) {
+      if (!error.isConnectionFailure || courses.isEmpty) rethrow;
+      lessons = [];
+    }
+    final byId = {for (final lesson in lessons) lesson.id: lesson};
+    for (final course in courses) {
+      for (final lesson in course['detail']['lessons'] as List) {
+        final item = Lesson.fromJson(lesson as Map<String, dynamic>);
+        byId[item.id] = item;
+      }
+    }
+    return byId.values.toList()
+      ..sort((a, b) => a.orderIndex.compareTo(b.orderIndex));
   }
 
   // ---- Qualifications ----
 
   Future<List<Qualification>> fetchQualifications() async {
-    final data = await _get('/qualifications');
-    return (data['qualifications'] as List<dynamic>)
-        .map((q) => Qualification.fromJson(q as Map<String, dynamic>))
-        .toList();
+    _syncForRead();
+    final courses = await _downloadedCourses();
+    List<Qualification> qualifications;
+    try {
+      final hasPending = courses.any(
+        (course) => (course['pending'] as List).isNotEmpty,
+      );
+      final userId = _offlineUserId;
+      final data = hasPending && userId != null
+          ? await _cached('/qualifications', userId)
+          : await _get('/qualifications');
+      qualifications = ((data?['qualifications'] as List<dynamic>?) ?? [])
+          .map((q) => Qualification.fromJson(q as Map<String, dynamic>))
+          .toList();
+    } on ApiException catch (error) {
+      if (!error.isConnectionFailure || courses.isEmpty) rethrow;
+      qualifications = [];
+    }
+    final byId = {for (final item in qualifications) item.id: item};
+    for (final course in courses) {
+      final item = Qualification.fromJson(
+        course['detail']['qualification'] as Map<String, dynamic>,
+      );
+      byId[item.id] = item;
+    }
+    return byId.values.toList()
+      ..sort((a, b) => a.orderIndex.compareTo(b.orderIndex));
   }
 
   /// Returns the qualification plus its lessons, with lock state for the current user.
-  Future<({Qualification qualification, List<Lesson> lessons, ExamStatuses exams})>
-      fetchQualification(int id) async {
-    final data = await _get('/qualifications/$id');
+  Future<
+    ({Qualification qualification, List<Lesson> lessons, ExamStatuses exams})
+  >
+  fetchQualification(int id) async {
+    _syncForRead();
+    final userId = _offlineUserId;
+    final course = userId == null
+        ? null
+        : await _offlineCourses.course(userId, id);
+    final data = course == null
+        ? await _get('/qualifications/$id')
+        : course['detail'] as Map<String, dynamic>;
     return (
-      qualification:
-          Qualification.fromJson(data['qualification'] as Map<String, dynamic>),
+      qualification: Qualification.fromJson(
+        data['qualification'] as Map<String, dynamic>,
+      ),
       lessons: (data['lessons'] as List<dynamic>)
           .map((l) => Lesson.fromJson(l as Map<String, dynamic>))
           .toList(),
@@ -212,11 +507,35 @@ class ApiService {
   // ---- Pre-test / post-test ----
 
   Future<ExamPaper> fetchExam(int qualificationId, String type) async {
+    final userId = _offlineUserId;
+    final course = userId == null
+        ? null
+        : await _offlineCourses.course(userId, qualificationId);
+    if (course != null) return _offlineCourses.exam(course, type);
     final data = await _get('/qualifications/$qualificationId/exams/$type');
     return ExamPaper.fromJson(data['exam'] as Map<String, dynamic>);
   }
 
   Future<ExamResult> submitExam(int examId, Map<int, String> answers) async {
+    final userId = _offlineUserId;
+    if (userId != null) {
+      final course = await _courseFor(
+        (course) => (course['exams'] as Map<String, dynamic>).values.any(
+          (exam) => exam['id'] == examId,
+        ),
+      );
+      if (_offlineUserId != userId) {
+        throw StateError('The signed-in user changed.');
+      }
+      if (course != null) {
+        return _offlineCourses.submitExam(
+          userId,
+          _courseId(course),
+          examId,
+          answers,
+        );
+      }
+    }
     final data = await _post('/exams/$examId/submit', {
       'answers': answers.map((key, value) => MapEntry(key.toString(), value)),
     });
@@ -225,6 +544,25 @@ class ApiService {
 
   /// Returns the certificate URL if finishing this lesson earned one.
   Future<String?> completeLesson(int lessonId) async {
+    final userId = _offlineUserId;
+    if (userId != null) {
+      final course = await _courseFor(
+        (course) => (course['detail']['lessons'] as List).any(
+          (lesson) => lesson['id'] == lessonId,
+        ),
+      );
+      if (_offlineUserId != userId) {
+        throw StateError('The signed-in user changed.');
+      }
+      if (course != null) {
+        await _offlineCourses.completeLesson(
+          userId,
+          _courseId(course),
+          lessonId,
+        );
+        return null;
+      }
+    }
     final data = await _post('/lessons/$lessonId/complete', {});
     return data['certificate_url'] as String?;
   }
@@ -232,7 +570,8 @@ class ApiService {
   // ---- Admin: pre-test / post-test ----
 
   Future<({AdminExam pre, AdminExam post})> fetchAdminExams(
-      int qualificationId) async {
+    int qualificationId,
+  ) async {
     final data = await _get('/admin/qualifications/$qualificationId/exams');
     final exams = data['exams'] as Map<String, dynamic>;
     return (
@@ -241,8 +580,11 @@ class ApiService {
     );
   }
 
-  Future<void> updateExam(int examId,
-      {required int passingScore, int? questionCount}) async {
+  Future<void> updateExam(
+    int examId, {
+    required int passingScore,
+    int? questionCount,
+  }) async {
     await _put('/admin/exams/$examId', {
       'passing_score': passingScore,
       'question_count': questionCount,
@@ -265,8 +607,12 @@ class ApiService {
   }
 
   Future<void> bulkCreateExamQuestions(
-      int examId, List<Map<String, dynamic>> questions) async {
-    await _post('/admin/exams/$examId/questions/bulk', {'questions': questions});
+    int examId,
+    List<Map<String, dynamic>> questions,
+  ) async {
+    await _post('/admin/exams/$examId/questions/bulk', {
+      'questions': questions,
+    });
   }
 
   Future<void> updateExamQuestion(
@@ -291,12 +637,47 @@ class ApiService {
   // ---- Quizzes ----
 
   Future<Quiz> fetchQuiz(int lessonId) async {
+    final course = await _courseFor(
+      (course) =>
+          (course['quizzes'] as Map<String, dynamic>).containsKey('$lessonId'),
+    );
+    if (course != null) {
+      final lesson = (course['detail']['lessons'] as List)
+          .cast<Map<String, dynamic>>()
+          .firstWhere((item) => item['id'] == lessonId);
+      if (lesson['is_unlocked'] != true) {
+        throw StateError('This lesson is locked.');
+      }
+      return Quiz.fromJson(
+        (course['quizzes'] as Map<String, dynamic>)['$lessonId']
+            as Map<String, dynamic>,
+      );
+    }
     final data = await _get('/lessons/$lessonId/quiz');
     return Quiz.fromJson(data['quiz'] as Map<String, dynamic>);
   }
 
   /// [answers] maps question id -> selected/entered answer.
   Future<QuizResult> submitQuiz(int quizId, Map<int, String> answers) async {
+    final userId = _offlineUserId;
+    if (userId != null) {
+      final course = await _courseFor(
+        (course) => (course['quizzes'] as Map<String, dynamic>).values.any(
+          (quiz) => quiz['id'] == quizId,
+        ),
+      );
+      if (_offlineUserId != userId) {
+        throw StateError('The signed-in user changed.');
+      }
+      if (course != null) {
+        return _offlineCourses.submitQuiz(
+          userId,
+          _courseId(course),
+          quizId,
+          answers,
+        );
+      }
+    }
     final data = await _post('/quizzes/$quizId/submit', {
       'answers': answers.map((key, value) => MapEntry(key.toString(), value)),
     });
@@ -464,7 +845,7 @@ class ApiService {
   // ---- Admin: dashboard, activity, users ----
 
   Future<({DashboardStats stats, List<AuditEntry> recent})>
-      fetchDashboard() async {
+  fetchDashboard() async {
     final data = await _get('/admin/dashboard');
     return (
       stats: DashboardStats.fromJson(data['stats'] as Map<String, dynamic>),
@@ -552,7 +933,9 @@ class ApiService {
       'title': title,
       'description': description,
     });
-    return Qualification.fromJson(data['qualification'] as Map<String, dynamic>);
+    return Qualification.fromJson(
+      data['qualification'] as Map<String, dynamic>,
+    );
   }
 
   Future<Qualification> updateQualification(
@@ -564,7 +947,9 @@ class ApiService {
       'title': ?title,
       'description': ?description,
     });
-    return Qualification.fromJson(data['qualification'] as Map<String, dynamic>);
+    return Qualification.fromJson(
+      data['qualification'] as Map<String, dynamic>,
+    );
   }
 
   Future<void> deleteQualification(int id) async {
@@ -625,12 +1010,44 @@ class ApiService {
 
   // ---- HTTP helpers ----
 
+  String _cacheKey(String path, int userId) =>
+      'offline_api_${baseUrl}_${userId}_$path';
+
+  Future<Map<String, dynamic>?> _cached(String path, int userId) async {
+    final prefs = await SharedPreferences.getInstance();
+    final cached = prefs.getString(_cacheKey(path, userId));
+    return cached == null ? null : jsonDecode(cached) as Map<String, dynamic>;
+  }
+
   Future<Map<String, dynamic>> _get(String path) async {
+    final userId = _cacheUserId;
+    final cacheable =
+        !kIsWeb &&
+        defaultTargetPlatform == TargetPlatform.android &&
+        userId != null &&
+        (path == '/lessons' ||
+            path == '/qualifications' ||
+            RegExp(r'^/qualifications/\d+$').hasMatch(path));
     try {
       final response = await _dio.get(path);
-      return response.data as Map<String, dynamic>;
+      final data = response.data as Map<String, dynamic>;
+      if (cacheable) {
+        final prefs = await SharedPreferences.getInstance();
+        if (!await prefs.setString(_cacheKey(path, userId), jsonEncode(data))) {
+          throw StateError('Could not save offline lesson data.');
+        }
+      }
+      return data;
     } on DioException catch (e) {
-      throw ApiException(_message(e), statusCode: e.response?.statusCode);
+      if (cacheable && _isConnectionFailure(e)) {
+        final cached = await _cached(path, userId);
+        if (cached != null) return cached;
+      }
+      throw ApiException(
+        _message(e),
+        statusCode: e.response?.statusCode,
+        isConnectionFailure: _isConnectionFailure(e),
+      );
     }
   }
 
@@ -709,8 +1126,16 @@ class ApiService {
     if (data is Map<String, dynamic> && data['code'] is String) {
       return data['code'] as String;
     }
+
     return null;
   }
+
+  bool _isConnectionFailure(DioException e) =>
+      e.response == null &&
+      (e.type == DioExceptionType.connectionError ||
+          e.type == DioExceptionType.connectionTimeout ||
+          e.type == DioExceptionType.receiveTimeout ||
+          e.type == DioExceptionType.sendTimeout);
 
   String _message(DioException e) {
     final data = e.response?.data;

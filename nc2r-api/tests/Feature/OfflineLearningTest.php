@@ -1,0 +1,145 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Qualification;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Storage;
+use Laravel\Sanctum\Sanctum;
+use Tests\TestCase;
+
+class OfflineLearningTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private function course(): array
+    {
+        $qualification = Qualification::create([
+            'title' => 'Course',
+            'description' => 'Description',
+            'order_index' => 1,
+        ]);
+        $first = $qualification->lessons()->create([
+            'title' => 'First',
+            'description' => 'Body',
+            'media_type' => 'video',
+            'media_url' => 'https://example.test/first.mp4',
+            'order_index' => 1,
+        ]);
+        $second = $qualification->lessons()->create([
+            'title' => 'Second',
+            'description' => 'Body',
+            'media_type' => 'video',
+            'media_url' => 'https://example.test/second.mp4',
+            'order_index' => 2,
+        ]);
+        $quiz = $first->quiz()->create(['passing_score' => 75]);
+        $question = $quiz->questions()->create([
+            'question_text' => 'Question',
+            'question_type' => 'multiple_choice',
+            'options' => ['a', 'b'],
+            'correct_answer' => 'a',
+        ]);
+
+        return [$qualification, $first, $second, $quiz, $question];
+    }
+
+    public function test_download_requires_authentication_and_contains_offline_data(): void
+    {
+        [$qualification, , $second, $quiz] = $this->course();
+        $this->getJson("/api/qualifications/{$qualification->id}/offline")->assertUnauthorized();
+        Sanctum::actingAs(User::factory()->create());
+
+        $this->getJson("/api/qualifications/{$qualification->id}")
+            ->assertJsonPath('lessons.1.media_url', null);
+        $this->getJson("/api/qualifications/{$qualification->id}/offline")
+            ->assertOk()
+            ->assertJsonPath('detail.lessons.1.id', $second->id)
+            ->assertJsonPath('detail.lessons.1.is_unlocked', false)
+            ->assertJsonPath('detail.lessons.1.media_url', 'https://example.test/second.mp4')
+            ->assertJsonPath("quizzes.{$quiz->lesson_id}.questions.0.correct_answer", 'a');
+    }
+
+    public function test_offline_action_is_idempotent_and_rejects_changed_payload(): void
+    {
+        [, $lesson, , $quiz, $question] = $this->course();
+        $user = User::factory()->create();
+        Sanctum::actingAs($user);
+        $action = [
+            'action_id' => str_repeat('a', 32),
+            'type' => 'quiz',
+            'target_id' => $quiz->id,
+            'answers' => [(string) $question->id => 'a'],
+        ];
+
+        $first = $this->postJson('/api/offline/actions', $action)
+            ->assertOk()->assertJsonPath('result.passed', true);
+        $second = $this->postJson('/api/offline/actions', $action)
+            ->assertOk()->assertJsonPath('result.passed', true);
+        $this->assertSame($first->json(), $second->json());
+        $this->assertDatabaseCount('quiz_submissions', 1);
+        $this->assertDatabaseHas('user_progress', [
+            'user_id' => $user->id,
+            'lesson_id' => $lesson->id,
+            'is_completed' => true,
+        ]);
+        $action['answers'][(string) $question->id] = 'b';
+        $this->postJson('/api/offline/actions', $action)->assertStatus(409);
+    }
+
+    public function test_sync_does_not_allow_completing_a_locked_lesson(): void
+    {
+        [, , $second] = $this->course();
+        Sanctum::actingAs(User::factory()->create());
+
+        $this->postJson('/api/offline/actions', [
+            'action_id' => str_repeat('b', 32),
+            'type' => 'lesson',
+            'target_id' => $second->id,
+        ])->assertForbidden();
+        $this->assertDatabaseCount('offline_actions', 0);
+    }
+
+    public function test_ordered_offline_attempts_unlock_and_issue_certificate(): void
+    {
+        Storage::fake('public');
+        [$qualification, , $second, $quiz, $question] = $this->course();
+        $pre = $qualification->exams()->create(['type' => 'pre', 'passing_score' => 75]);
+        $post = $qualification->exams()->create(['type' => 'post', 'passing_score' => 75]);
+        $preQuestion = $pre->questions()->create([
+            'question_text' => 'Pre',
+            'question_type' => 'multiple_choice',
+            'options' => ['a', 'b'],
+            'correct_answer' => 'a',
+        ]);
+        $postQuestion = $post->questions()->create([
+            'question_text' => 'Post',
+            'question_type' => 'multiple_choice',
+            'options' => ['a', 'b'],
+            'correct_answer' => 'a',
+        ]);
+        $user = User::factory()->create();
+        Sanctum::actingAs($user);
+
+        $package = $this->getJson("/api/qualifications/{$qualification->id}/offline")->assertOk();
+        $package->assertJsonPath('exams.pre.questions.0.correct_answer', 'a')
+            ->assertJsonPath('exams.post.question_count', 1);
+        $actions = [
+            ['action_id' => str_repeat('1', 32), 'type' => 'exam', 'target_id' => $pre->id, 'answers' => [(string) $preQuestion->id => 'a']],
+            ['action_id' => str_repeat('2', 32), 'type' => 'quiz', 'target_id' => $quiz->id, 'answers' => [(string) $question->id => 'a']],
+            ['action_id' => str_repeat('3', 32), 'type' => 'lesson', 'target_id' => $second->id],
+            ['action_id' => str_repeat('4', 32), 'type' => 'exam', 'target_id' => $post->id, 'answers' => [(string) $postQuestion->id => 'a']],
+        ];
+        $this->postJson('/api/offline/actions', $actions[3])->assertForbidden();
+        foreach ($actions as $action) {
+            $this->postJson('/api/offline/actions', $action)->assertOk();
+        }
+        $this->assertDatabaseCount('exam_attempts', 2);
+        $this->assertDatabaseCount('quiz_submissions', 1);
+        $this->postJson('/api/offline/actions', $actions[3])->assertOk()
+            ->assertJsonPath('result.passed', true);
+        $this->assertDatabaseCount('exam_attempts', 2);
+        $this->assertNotNull($user->fresh()->certificate_url);
+    }
+}

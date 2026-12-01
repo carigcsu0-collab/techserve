@@ -12,6 +12,7 @@ use App\Http\Controllers\Api\Admin\UserController as AdminUserController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\ExamController;
 use App\Http\Controllers\Api\LessonController;
+use App\Http\Controllers\Api\OfflineController;
 use App\Http\Controllers\Api\QualificationController;
 use App\Http\Controllers\Api\QuizController;
 use App\Http\Controllers\Api\SocialAuthController;
@@ -40,6 +41,8 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/lessons', [LessonController::class, 'index']);
     Route::get('/qualifications', [QualificationController::class, 'index']);
     Route::get('/qualifications/{qualification}', [QualificationController::class, 'show']);
+    Route::get('/qualifications/{qualification}/offline', [OfflineController::class, 'download']);
+    Route::post('/offline/actions', [OfflineController::class, 'sync']);
     Route::get('/lessons/{lesson}/quiz', [QuizController::class, 'show']);
     Route::post('/quizzes/{quiz}/submit', [QuizController::class, 'submit']);
     Route::post('/lessons/{lesson}/complete', [ExamController::class, 'completeLesson']);

@@ -57,8 +57,9 @@ class _ExamScreenState extends ConsumerState<ExamScreen> {
   Future<void> _submit(ExamPaper paper) async {
     setState(() => _submitting = true);
     try {
-      final result =
-          await ref.read(apiServiceProvider).submitExam(paper.id, _answers);
+      final result = await ref
+          .read(apiServiceProvider)
+          .submitExam(paper.id, _answers);
       if (!mounted) return;
       ref.invalidate(qualificationDetailProvider(widget.qualificationId));
       ref.invalidate(qualificationsProvider);
@@ -71,8 +72,9 @@ class _ExamScreenState extends ConsumerState<ExamScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _submitting = false);
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(friendlyError(e))));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(friendlyError(e))));
     }
   }
 
@@ -92,9 +94,11 @@ class _ExamScreenState extends ConsumerState<ExamScreen> {
             color: result.passed ? Colors.green : Colors.orange,
           ),
         ),
-        title: Text(isPre
-            ? 'Pre-Test complete'
-            : (result.passed ? 'You passed!' : 'Not quite')),
+        title: Text(
+          isPre
+              ? 'Pre-Test complete'
+              : (result.passed ? 'You passed!' : 'Not quite'),
+        ),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -111,8 +115,11 @@ class _ExamScreenState extends ConsumerState<ExamScreen> {
               isPre
                   ? 'Your lessons are now unlocked. Good luck!'
                   : result.passed
-                      ? 'Congratulations — you completed the course!'
-                      : 'Review the lessons and try the post-test again.',
+                  ? result.certificateUrl == null
+                        ? 'Congratulations — you completed the course! '
+                              'Your certificate will be available after syncing online.'
+                        : 'Congratulations — you completed the course!'
+                  : 'Review the lessons and try the post-test again.',
               textAlign: TextAlign.center,
             ),
           ],
@@ -155,8 +162,10 @@ class _ExamScreenState extends ConsumerState<ExamScreen> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(friendlyError(snapshot.error!),
-                      textAlign: TextAlign.center),
+                  Text(
+                    friendlyError(snapshot.error!),
+                    textAlign: TextAlign.center,
+                  ),
                   const SizedBox(height: 12),
                   FilledButton.tonal(
                     onPressed: () => setState(_load),

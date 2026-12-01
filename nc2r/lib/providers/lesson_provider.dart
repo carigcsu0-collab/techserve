@@ -6,12 +6,15 @@ import '../models/exam.dart';
 import '../models/lesson.dart';
 import '../models/qualification.dart';
 import 'api_provider.dart';
+import 'auth_provider.dart';
 import 'refresh_provider.dart';
 
 class LessonNotifier extends AsyncNotifier<List<Lesson>> {
   @override
   Future<List<Lesson>> build() {
-    ref.listen(refreshTickProvider, (_, __) => unawaited(refresh()));
+    ref.listen(refreshTickProvider, (_, _) => unawaited(refresh()));
+    final userId = ref.watch(authProvider.select((auth) => auth.value?.id));
+    if (userId == null) return Future.value([]);
     return ref.read(apiServiceProvider).fetchLessons();
   }
 
@@ -21,10 +24,17 @@ class LessonNotifier extends AsyncNotifier<List<Lesson>> {
   /// be worse than briefly showing slightly-stale data. The error is still
   /// reported so callers can react if they need to.
   Future<void> refresh() async {
+    final userId = ref.read(authProvider).value?.id;
+    if (userId == null) return;
     final previous = state.value;
     final result = await AsyncValue.guard(
       () => ref.read(apiServiceProvider).fetchLessons(),
     );
+    if (ref.read(authProvider).value?.id != userId) return;
+    final certificate = ref.read(apiServiceProvider).latestSyncedCertificate;
+    if (certificate != null) {
+      ref.read(authProvider.notifier).setCertificate(certificate);
+    }
     state = result.hasError && previous != null
         ? AsyncValue.data(previous)
         : result;
@@ -56,20 +66,36 @@ class LessonNotifier extends AsyncNotifier<List<Lesson>> {
   }
 }
 
-final lessonProvider =
-    AsyncNotifierProvider<LessonNotifier, List<Lesson>>(LessonNotifier.new);
+final lessonProvider = AsyncNotifierProvider<LessonNotifier, List<Lesson>>(
+  LessonNotifier.new,
+);
+
+final offlineCourseStatusProvider = FutureProvider.autoDispose
+    .family<({bool downloaded, int pending}), int>((ref, id) {
+      ref.watch(refreshTickProvider);
+      ref.watch(authProvider.select((auth) => auth.value?.id));
+      return ref.read(apiServiceProvider).offlineCourseStatus(id);
+    });
 
 final qualificationsProvider = FutureProvider<List<Qualification>>((ref) {
   ref.watch(refreshTickProvider);
+  if (ref.watch(authProvider.select((auth) => auth.value?.id)) == null) {
+    return Future.value([]);
+  }
   return ref.read(apiServiceProvider).fetchQualifications();
 });
 
-final qualificationDetailProvider = FutureProvider.autoDispose.family<
-    ({Qualification qualification, List<Lesson> lessons, ExamStatuses exams}),
-    int>((ref, id) {
-  ref.watch(refreshTickProvider);
-  return ref.read(apiServiceProvider).fetchQualification(id);
-});
+final qualificationDetailProvider = FutureProvider.autoDispose
+    .family<
+      ({Qualification qualification, List<Lesson> lessons, ExamStatuses exams}),
+      int
+    >((ref, id) {
+      ref.watch(refreshTickProvider);
+      if (ref.watch(authProvider.select((auth) => auth.value?.id)) == null) {
+        throw StateError('Sign in to view this qualification.');
+      }
+      return ref.read(apiServiceProvider).fetchQualification(id);
+    });
 
 /// Admin view: includes all qualifications.
 final adminQualificationsProvider = FutureProvider<List<Qualification>>((ref) {

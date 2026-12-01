@@ -71,6 +71,17 @@ The Laravel framework is open-sourced software licensed under the [MIT license](
 - `artisan serve` is PHP's built-in server: fine for a small private/LAN deployment. For public traffic use nginx/Apache + php-fpm (document root `public/`) and TLS.
 - Make `storage/` and `bootstrap/cache/` writable by the service user, and back up `database/database.sqlite`.
 
+### Offline course synchronization
+
+Deploy the offline API with the Android client and run `php artisan migrate --force`
+before enabling downloads. Authenticated learners may download the complete
+qualification, including locked media URLs and assessment answer keys; these
+cannot remain confidential from a learner who controls the device. Offline
+actions are replayed in order and deduplicated per user and action ID. The
+server grades them again and issues certificates. If course content changes
+and grading differs, the client retains the pending result and reports the
+conflict rather than silently discarding it.
+
 ## Google / Facebook login (alongside email + password)
 
 The app signs in with the provider, sends the provider token to `POST /api/auth/google` (`id_token`) or `POST /api/auth/facebook` (`access_token`), and the server verifies it and returns the normal Sanctum token. A social login with the same email links to the existing account (Facebook never links to admin accounts). Buttons only appear in the app once configured.

@@ -97,7 +97,9 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
               result.courseCompleted
                   ? 'Congratulations — you completed every lesson in the course!'
                   : result.passed
-                  ? 'The next lesson is now unlocked.'
+                  ? result.nextLessonUnlocked
+                        ? 'The next lesson is now unlocked.'
+                        : 'Lesson completed.'
                   : 'Review the lesson and try again.',
               textAlign: TextAlign.center,
             ),

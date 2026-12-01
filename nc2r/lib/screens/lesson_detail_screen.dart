@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/lesson.dart';
@@ -24,15 +25,47 @@ class LessonDetailScreen extends ConsumerWidget {
     // back here (rather than all the way to the list) immediately shows
     // "Completed" / "Retake Quiz" instead of stale pre-quiz state.
     final lessons = ref.watch(lessonProvider).value;
+    final qualificationId = lesson.qualificationId;
+    final detailLessons = qualificationId == null
+        ? null
+        : ref
+              .watch(qualificationDetailProvider(qualificationId))
+              .value
+              ?.lessons;
+    final detailed = detailLessons
+        ?.where((item) => item.id == lesson.id)
+        .firstOrNull;
+    final global = lessons?.where((item) => item.id == lesson.id).firstOrNull;
     final liveLesson =
-        lessons?.firstWhere((l) => l.id == lesson.id, orElse: () => lesson) ??
-            lesson;
+        detailed ??
+        (global != null && (!lesson.isUnlocked || global.isUnlocked)
+            ? global
+            : lesson);
 
     return Scaffold(
       appBar: AppBar(title: Text('Lesson ${liveLesson.orderIndex}')),
       body: Column(
         children: [
-          LessonMedia(lesson: liveLesson),
+          LessonMedia(
+            lesson: liveLesson,
+            offlineUserId:
+                !kIsWeb &&
+                    defaultTargetPlatform == TargetPlatform.android &&
+                    ref.watch(authProvider).value?.isAdmin == false
+                ? ref.watch(authProvider).value?.id
+                : null,
+            courseDownloaded:
+                liveLesson.qualificationId != null &&
+                (ref
+                        .watch(
+                          offlineCourseStatusProvider(
+                            liveLesson.qualificationId!,
+                          ),
+                        )
+                        .value
+                        ?.downloaded ??
+                    false),
+          ),
           Expanded(
             child: SingleChildScrollView(
               padding: const EdgeInsets.all(16),
@@ -48,14 +81,18 @@ class LessonDetailScreen extends ConsumerWidget {
                       ),
                       const SizedBox(width: 16),
                       Expanded(
-                        child: Text(liveLesson.title,
-                            style: Theme.of(context).textTheme.headlineSmall),
+                        child: Text(
+                          liveLesson.title,
+                          style: Theme.of(context).textTheme.headlineSmall,
+                        ),
                       ),
                     ],
                   ),
                   const SizedBox(height: 16),
-                  Text(liveLesson.description,
-                      style: Theme.of(context).textTheme.bodyLarge),
+                  Text(
+                    liveLesson.description,
+                    style: Theme.of(context).textTheme.bodyLarge,
+                  ),
                   const SizedBox(height: 16),
                   AnimatedSwitcher(
                     duration: const Duration(milliseconds: 300),
@@ -63,7 +100,9 @@ class LessonDetailScreen extends ConsumerWidget {
                       opacity: animation,
                       child: ScaleTransition(
                         scale: CurvedAnimation(
-                            parent: animation, curve: Curves.easeOutBack),
+                          parent: animation,
+                          curve: Curves.easeOutBack,
+                        ),
                         alignment: Alignment.centerLeft,
                         child: child,
                       ),
@@ -71,10 +110,15 @@ class LessonDetailScreen extends ConsumerWidget {
                     child: liveLesson.isCompleted
                         ? Chip(
                             key: const ValueKey('completed'),
-                            avatar: const Icon(Icons.check_circle,
-                                size: 18, color: Colors.green),
+                            avatar: const Icon(
+                              Icons.check_circle,
+                              size: 18,
+                              color: Colors.green,
+                            ),
                             label: const Text('Completed'),
-                            backgroundColor: Colors.green.withValues(alpha: 0.1),
+                            backgroundColor: Colors.green.withValues(
+                              alpha: 0.1,
+                            ),
                           )
                         : const SizedBox.shrink(key: ValueKey('incomplete')),
                   ),
@@ -90,43 +134,50 @@ class LessonDetailScreen extends ConsumerWidget {
                   child: SizedBox(
                     width: double.infinity,
                     child: FilledButton.icon(
-                      icon: Icon(liveLesson.hasQuiz
-                          ? Icons.quiz
-                          : Icons.check_circle_outline),
-                      label: Text(liveLesson.hasQuiz
-                          ? (liveLesson.isCompleted ? 'Retake Quiz' : 'Take Quiz')
-                          : 'Mark as Completed'),
+                      icon: Icon(
+                        liveLesson.hasQuiz
+                            ? Icons.quiz
+                            : Icons.check_circle_outline,
+                      ),
+                      label: Text(
+                        liveLesson.hasQuiz
+                            ? (liveLesson.isCompleted
+                                  ? 'Retake Quiz'
+                                  : 'Take Quiz')
+                            : 'Mark as Completed',
+                      ),
                       onPressed: liveLesson.hasQuiz
                           ? () => Navigator.of(context).push(
-                                SlidePageRoute(
-                                  builder: (_) =>
-                                      QuizScreen(lesson: liveLesson),
-                                ),
-                              )
+                              SlidePageRoute(
+                                builder: (_) => QuizScreen(lesson: liveLesson),
+                              ),
+                            )
                           : () async {
-                        final navigator = Navigator.of(context);
-                        final messenger = ScaffoldMessenger.of(context);
-                        try {
-                          final certificate = await ref
-                              .read(apiServiceProvider)
-                              .completeLesson(liveLesson.id);
-                          if (certificate != null) {
-                            ref
-                                .read(authProvider.notifier)
-                                .setCertificate(certificate);
-                          }
-                          ref
-                              .read(lessonProvider.notifier)
-                              .applyQuizPass(liveLesson.id);
-                          await ref.read(lessonProvider.notifier).refresh();
-                          ref.invalidate(qualificationsProvider);
-                          navigator.pop();
-                        } catch (e) {
-                          messenger.showSnackBar(
-                            SnackBar(content: Text(friendlyError(e))),
-                          );
-                        }
-                      },
+                              final navigator = Navigator.of(context);
+                              final messenger = ScaffoldMessenger.of(context);
+                              try {
+                                final certificate = await ref
+                                    .read(apiServiceProvider)
+                                    .completeLesson(liveLesson.id);
+                                if (certificate != null) {
+                                  ref
+                                      .read(authProvider.notifier)
+                                      .setCertificate(certificate);
+                                }
+                                ref
+                                    .read(lessonProvider.notifier)
+                                    .applyQuizPass(liveLesson.id);
+                                await ref
+                                    .read(lessonProvider.notifier)
+                                    .refresh();
+                                ref.invalidate(qualificationsProvider);
+                                navigator.pop();
+                              } catch (e) {
+                                messenger.showSnackBar(
+                                  SnackBar(content: Text(friendlyError(e))),
+                                );
+                              }
+                            },
                     ),
                   ),
                 ),

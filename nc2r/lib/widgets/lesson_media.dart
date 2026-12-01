@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:chewie/chewie.dart';
 import 'package:flutter/material.dart';
@@ -5,12 +7,20 @@ import 'package:shimmer/shimmer.dart';
 import 'package:video_player/video_player.dart';
 
 import '../models/lesson.dart';
+import '../services/offline_media.dart';
 
 /// Renders the lesson media: chewie video player or cached network image.
 class LessonMedia extends StatefulWidget {
   final Lesson lesson;
+  final int? offlineUserId;
+  final bool courseDownloaded;
 
-  const LessonMedia({super.key, required this.lesson});
+  const LessonMedia({
+    super.key,
+    required this.lesson,
+    this.offlineUserId,
+    this.courseDownloaded = false,
+  });
 
   @override
   State<LessonMedia> createState() => _LessonMediaState();
@@ -20,12 +30,20 @@ class _LessonMediaState extends State<LessonMedia> {
   VideoPlayerController? _videoController;
   ChewieController? _chewieController;
   Object? _error;
+  final _offlineMedia = OfflineMediaStore();
+  bool _downloaded = false;
+  bool _downloading = false;
+  double? _downloadProgress;
+  int _generation = 0;
+  File? _imageFile;
 
   @override
   void initState() {
     super.initState();
     if (widget.lesson.isVideo && widget.lesson.mediaUrl != null) {
       _initVideo(widget.lesson.mediaUrl!);
+    } else if (widget.lesson.mediaUrl != null) {
+      _initImage(widget.lesson.mediaUrl!);
     }
   }
 
@@ -36,43 +54,128 @@ class _LessonMediaState extends State<LessonMedia> {
     // newly-unlocked lesson) — reinitialize media instead of leaking the
     // old controller and silently showing stale content.
     if (oldWidget.lesson.mediaUrl == widget.lesson.mediaUrl &&
-        oldWidget.lesson.mediaType == widget.lesson.mediaType) {
+        oldWidget.lesson.mediaType == widget.lesson.mediaType &&
+        oldWidget.lesson.id == widget.lesson.id &&
+        oldWidget.offlineUserId == widget.offlineUserId) {
       return;
     }
+    _generation++;
     _disposeVideo();
-    setState(() => _error = null);
+    setState(() {
+      _error = null;
+      _downloaded = false;
+      _downloading = false;
+      _imageFile = null;
+    });
     if (widget.lesson.isVideo && widget.lesson.mediaUrl != null) {
       _initVideo(widget.lesson.mediaUrl!);
+    } else if (widget.lesson.mediaUrl != null) {
+      _initImage(widget.lesson.mediaUrl!);
+    }
+  }
+
+  Future<void> _initImage(String url) async {
+    final userId = widget.offlineUserId;
+    if (userId == null) return;
+    final generation = _generation;
+    try {
+      final file = await _offlineMedia.find(userId, widget.lesson.id, url);
+      if (mounted && generation == _generation) {
+        setState(() => _imageFile = file);
+      }
+    } catch (error) {
+      if (mounted && generation == _generation) setState(() => _error = error);
     }
   }
 
   Future<void> _initVideo(String url) async {
-    final controller = VideoPlayerController.networkUrl(Uri.parse(url));
+    final generation = _generation;
+    VideoPlayerController? controller;
     try {
-      await controller.initialize();
+      final userId = widget.offlineUserId;
+      final file = userId == null
+          ? null
+          : await _offlineMedia.find(userId, widget.lesson.id, url);
+      if (!mounted || generation != _generation) return;
+      setState(() => _downloaded = file != null);
+      final activeController = file == null
+          ? VideoPlayerController.networkUrl(Uri.parse(url))
+          : VideoPlayerController.file(file);
+      controller = activeController;
+      await activeController.initialize();
       // The url this controller was created for may no longer match the
       // widget's current lesson (rapid updates, or disposed mid-flight).
-      if (!mounted || widget.lesson.mediaUrl != url) {
-        controller.dispose();
+      if (!mounted || generation != _generation) {
+        activeController.dispose();
         return;
       }
       setState(() {
-        _videoController = controller;
+        _videoController = activeController;
         _chewieController = ChewieController(
-          videoPlayerController: controller,
+          videoPlayerController: activeController,
           autoPlay: false,
           looping: false,
+          customControls: const _LessonVideoControls(),
         );
       });
     } catch (e) {
-      controller.dispose();
-      if (mounted) setState(() => _error = e);
+      controller?.dispose();
+      if (mounted && generation == _generation) setState(() => _error = e);
+    }
+  }
+
+  Future<void> _toggleDownload() async {
+    final userId = widget.offlineUserId;
+    final url = widget.lesson.mediaUrl;
+    if (userId == null || url == null || _downloading) return;
+    final lessonId = widget.lesson.id;
+    final generation = _generation;
+    setState(() {
+      _downloading = true;
+      _downloadProgress = null;
+    });
+    try {
+      if (_downloaded) {
+        await _offlineMedia.remove(userId, lessonId, url);
+      } else {
+        await _offlineMedia.download(
+          userId,
+          lessonId,
+          url,
+          onProgress: (received, total) {
+            if (mounted && generation == _generation && total > 0) {
+              setState(() => _downloadProgress = received / total);
+            }
+          },
+        );
+      }
+      if (!mounted || generation != _generation) return;
+      setState(() => _downloaded = !_downloaded);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            _downloaded ? 'Video downloaded.' : 'Download removed.',
+          ),
+        ),
+      );
+    } catch (error) {
+      if (mounted && generation == _generation) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Video download failed: $error')),
+        );
+      }
+    } finally {
+      if (mounted && generation == _generation) {
+        setState(() => _downloading = false);
+      }
     }
   }
 
   void _retryVideo() {
+    if (_downloading) return;
     final url = widget.lesson.mediaUrl;
     if (url == null) return;
+    _generation++;
     _disposeVideo();
     setState(() => _error = null);
     _initVideo(url);
@@ -87,6 +190,7 @@ class _LessonMediaState extends State<LessonMedia> {
 
   @override
   void dispose() {
+    _generation++;
     _disposeVideo();
     super.dispose();
   }
@@ -100,6 +204,25 @@ class _LessonMediaState extends State<LessonMedia> {
     }
 
     if (!widget.lesson.isVideo) {
+      if (_error != null) {
+        return const _MediaPlaceholder(
+          icon: Icons.error_outline,
+          label: 'Image could not be loaded',
+        );
+      }
+      final file = _imageFile;
+      if (file != null) {
+        return Image.file(
+          file,
+          fit: BoxFit.cover,
+          height: 220,
+          width: double.infinity,
+          errorBuilder: (_, _, _) => const _MediaPlaceholder(
+            icon: Icons.broken_image,
+            label: 'Downloaded image could not be loaded',
+          ),
+        );
+      }
       return CachedNetworkImage(
         imageUrl: url,
         fit: BoxFit.cover,
@@ -114,20 +237,157 @@ class _LessonMediaState extends State<LessonMedia> {
     }
 
     final chewie = _chewieController;
+    Widget player;
     if (_error != null) {
-      return _MediaPlaceholder(
+      player = _MediaPlaceholder(
         icon: Icons.error_outline,
         label: 'Video could not be loaded',
         actionLabel: 'Retry',
         onAction: _retryVideo,
       );
+    } else if (chewie == null) {
+      player = const _ShimmerMediaPlaceholder();
+    } else {
+      player = AspectRatio(
+        aspectRatio: 16 / 9,
+        child: Chewie(controller: chewie),
+      );
     }
-    if (chewie == null) {
-      return const _ShimmerMediaPlaceholder();
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        player,
+        if (widget.offlineUserId != null && !widget.courseDownloaded)
+          _downloading
+              ? LinearProgressIndicator(value: _downloadProgress)
+              : TextButton.icon(
+                  onPressed: _toggleDownload,
+                  icon: Icon(
+                    _downloaded ? Icons.delete_outline : Icons.download,
+                  ),
+                  label: Text(
+                    _downloaded ? 'Remove download' : 'Download video',
+                  ),
+                ),
+      ],
+    );
+  }
+}
+
+class _LessonVideoControls extends StatefulWidget {
+  const _LessonVideoControls();
+
+  @override
+  State<_LessonVideoControls> createState() => _LessonVideoControlsState();
+}
+
+class _LessonVideoControlsState extends State<_LessonVideoControls> {
+  bool _rewinding = false;
+
+  Future<void> _perform(Future<void> Function() action) async {
+    try {
+      await action();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Video control failed. Please try again.'),
+          ),
+        );
+      }
     }
-    return AspectRatio(
-      aspectRatio: 16 / 9,
-      child: Chewie(controller: chewie),
+  }
+
+  Future<void> _rewind(VideoPlayerController video) async {
+    if (_rewinding) return;
+    setState(() => _rewinding = true);
+    final target = video.value.position - const Duration(seconds: 10);
+    await _perform(
+      () => video.seekTo(target.isNegative ? Duration.zero : target),
+    );
+    if (mounted) setState(() => _rewinding = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final chewie = ChewieController.of(context);
+    final video = chewie.videoPlayerController;
+    return ValueListenableBuilder<VideoPlayerValue>(
+      valueListenable: video,
+      builder: (context, value, _) => Align(
+        alignment: Alignment.bottomCenter,
+        child: ColoredBox(
+          color: Colors.black87,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              VideoProgressIndicator(video, allowScrubbing: false),
+              Row(
+                children: [
+                  IconButton(
+                    color: Colors.white,
+                    tooltip: value.isPlaying ? 'Pause' : 'Play',
+                    icon: Icon(
+                      value.isPlaying ? Icons.pause : Icons.play_arrow,
+                    ),
+                    onPressed: () => _perform(
+                      () => value.isPlaying ? video.pause() : video.play(),
+                    ),
+                  ),
+                  IconButton(
+                    color: Colors.white,
+                    tooltip: 'Rewind 10 seconds',
+                    icon: const Icon(Icons.replay_10),
+                    onPressed: _rewinding || value.position == Duration.zero
+                        ? null
+                        : () => _rewind(video),
+                  ),
+                  IconButton(
+                    color: Colors.white,
+                    tooltip: value.volume == 0 ? 'Unmute' : 'Mute',
+                    icon: Icon(
+                      value.volume == 0 ? Icons.volume_off : Icons.volume_up,
+                    ),
+                    onPressed: () => _perform(
+                      () => video.setVolume(value.volume == 0 ? 1 : 0),
+                    ),
+                  ),
+                  const Spacer(),
+                  PopupMenuButton<double>(
+                    tooltip: 'Playback speed',
+                    initialValue: value.playbackSpeed,
+                    onSelected: (speed) =>
+                        _perform(() => video.setPlaybackSpeed(speed)),
+                    itemBuilder: (_) => [
+                      for (final speed in chewie.playbackSpeeds)
+                        PopupMenuItem(value: speed, child: Text('${speed}x')),
+                    ],
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Text(
+                        '${value.playbackSpeed}x',
+                        style: const TextStyle(color: Colors.white),
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    color: Colors.white,
+                    tooltip: chewie.isFullScreen
+                        ? 'Exit full screen'
+                        : 'Full screen',
+                    icon: Icon(
+                      chewie.isFullScreen
+                          ? Icons.fullscreen_exit
+                          : Icons.fullscreen,
+                    ),
+                    onPressed: chewie.toggleFullScreen,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

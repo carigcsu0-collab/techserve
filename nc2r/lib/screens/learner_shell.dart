@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/lesson.dart';
 import '../models/qualification.dart';
+import '../providers/api_provider.dart';
 import '../providers/auth_provider.dart';
 import '../providers/lesson_provider.dart';
 import '../services/error_messages.dart';
@@ -137,9 +138,19 @@ class _HomeTab extends ConsumerWidget {
               child: Text(
                 user == null ? 'Welcome' : 'Hi, ${user.name}',
                 style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
+                  fontWeight: FontWeight.w700,
+                ),
               ),
+            ),
+            ValueListenableBuilder<String?>(
+              valueListenable: ref.read(apiServiceProvider).offlineSyncError,
+              builder: (context, error, _) => error == null
+                  ? const SizedBox.shrink()
+                  : ListTile(
+                      leading: const Icon(Icons.sync_problem),
+                      title: const Text('Offline progress needs attention'),
+                      subtitle: Text(error),
+                    ),
             ),
             _asyncBody(
               value: lessons,
@@ -154,16 +165,18 @@ class _HomeTab extends ConsumerWidget {
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
               child: Text(
                 'Your qualifications',
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
+                style: Theme.of(
+                  context,
+                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
               ),
             ),
             _asyncBody(
               value: qualifications,
               onRetry: () => ref.invalidate(qualificationsProvider),
               child: (list) {
-                final started = list.where((q) => q.completedCount > 0).toList();
+                final started = list
+                    .where((q) => q.completedCount > 0)
+                    .toList();
                 if (started.isEmpty) {
                   return const Padding(
                     padding: EdgeInsets.all(16),
@@ -199,7 +212,9 @@ class _ContinueCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final next = lessons.where((l) => l.isUnlocked && !l.isCompleted).firstOrNull;
+    final next = lessons
+        .where((l) => l.isUnlocked && !l.isCompleted)
+        .firstOrNull;
     final theme = Theme.of(context);
 
     if (next == null) {
@@ -253,9 +268,7 @@ class _ContinueCard extends StatelessWidget {
                 const SizedBox(height: 4),
                 Text(
                   qualification.title,
-                  style: TextStyle(
-                    color: theme.colorScheme.onPrimaryContainer,
-                  ),
+                  style: TextStyle(color: theme.colorScheme.onPrimaryContainer),
                 ),
               ],
               const SizedBox(height: 12),
@@ -359,8 +372,9 @@ class _MyLearningTab extends ConsumerWidget {
           value: qualifications,
           onRetry: () => ref.invalidate(qualificationsProvider),
           child: (list) {
-            final inProgress =
-                list.where((q) => q.completedCount > 0 && !q.isCompleted).toList();
+            final inProgress = list
+                .where((q) => q.completedCount > 0 && !q.isCompleted)
+                .toList();
             final completed = list.where((q) => q.isCompleted).toList();
 
             if (inProgress.isEmpty && completed.isEmpty) {
@@ -421,10 +435,9 @@ class _SectionTitle extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
       child: Text(
         text,
-        style: Theme.of(context)
-            .textTheme
-            .titleMedium
-            ?.copyWith(fontWeight: FontWeight.w700),
+        style: Theme.of(
+          context,
+        ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
       ),
     );
   }

@@ -17,6 +17,13 @@ class HelpScreen extends StatelessWidget {
           'contact support with the lesson name.',
     ),
     (
+      'Can I watch a lesson offline?',
+      'On Android, sign in online, open a qualification, and tap the download '
+          'icon. Its lessons, media, quizzes and exams will be available offline. '
+          'Progress syncs when the app reconnects; certificates require syncing. '
+          'After three days without opening the app, sign in online again.',
+    ),
+    (
       'How do I get my certificate?',
       'Complete every lesson and pass the quizzes. The certificate icon appears in the top bar.',
     ),
