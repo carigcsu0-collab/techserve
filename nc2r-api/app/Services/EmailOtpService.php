@@ -21,12 +21,18 @@ class EmailOtpService
 
     public const MAX_ATTEMPTS = 5;
 
+    public function isInCooldown(User $user): bool
+    {
+        return $user->email_otp_sent_at
+            && $user->email_otp_sent_at->diffInSeconds(now()) < self::RESEND_COOLDOWN_SECONDS;
+    }
+
     /**
      * Generates and emails a new code. Returns false while the resend cooldown is active.
      */
     public function send(User $user): bool
     {
-        if ($user->email_otp_sent_at && $user->email_otp_sent_at->diffInSeconds(now()) < self::RESEND_COOLDOWN_SECONDS) {
+        if ($this->isInCooldown($user)) {
             return false;
         }
 

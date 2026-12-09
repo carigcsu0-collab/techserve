@@ -157,6 +157,83 @@ class EmailVerificationTest extends TestCase
         $this->assertDatabaseHas('users', ['email' => 'ann@x.com', 'name' => 'Ann Two']);
     }
 
+    public function test_repeated_registration_during_cooldown_does_not_claim_to_send_a_code(): void
+    {
+        Mail::fake();
+        $this->register()->assertCreated();
+
+        $this->register()->assertStatus(429);
+        Mail::assertSentCount(1);
+    }
+
+    public function test_repeated_registration_during_cooldown_preserves_password_setup(): void
+    {
+        Mail::fake();
+        $this->register()->assertCreated();
+        $setup = $this->postJson('/api/verify-email', [
+            'email' => 'ann@x.com', 'code' => $this->codeSentTo('ann@x.com'),
+        ])->assertOk()->json('setup_token');
+
+        $this->register()->assertStatus(429);
+        $this->postJson('/api/set-password', [
+            'email' => 'ann@x.com', 'setup_token' => $setup,
+            'password' => 'password123', 'password_confirmation' => 'password123',
+        ])->assertOk();
+    }
+
+    public function test_one_hundred_users_on_one_ip_can_register_and_set_passwords(): void
+    {
+        Mail::fake();
+
+        for ($i = 0; $i < 100; $i++) {
+            $email = "learner{$i}@example.com";
+            $this->register('Learner', $email)->assertCreated();
+
+            $setup = $this->postJson('/api/verify-email', [
+                'email' => $email, 'code' => $this->codeSentTo($email),
+            ])->assertOk()->json('setup_token');
+
+            $token = $this->postJson('/api/set-password', [
+                'email' => $email, 'setup_token' => $setup,
+                'password' => 'password123', 'password_confirmation' => 'password123',
+            ])->assertOk()->assertJsonStructure(['token', 'user'])->json('token');
+
+            $this->withToken($token)->getJson('/api/qualifications')->assertOk();
+            $this->flushHeaders();
+        }
+    }
+
+    public function test_verification_limits_are_per_email_and_separate_from_password_setup(): void
+    {
+        for ($i = 0; $i < 10; $i++) {
+            $this->withServerVariables(['REMOTE_ADDR' => "192.0.2.$i"])->postJson('/api/verify-email', [
+                'email' => 'ann@example.com', 'code' => '123456',
+            ])->assertStatus(422);
+        }
+
+        $this->postJson('/api/verify-email', [
+            'email' => 'ANN@example.com', 'code' => '123456',
+        ])->assertStatus(429);
+        $this->postJson('/api/verify-email', [
+            'email' => 'other@example.com', 'code' => '123456',
+        ])->assertStatus(422);
+        $this->postJson('/api/set-password', [
+            'email' => 'ann@example.com', 'setup_token' => 'invalid',
+            'password' => 'password123', 'password_confirmation' => 'password123',
+        ])->assertStatus(422);
+    }
+
+    public function test_registration_has_a_shared_ip_abuse_limit(): void
+    {
+        for ($i = 0; $i < 200; $i++) {
+            $this->postJson('/api/register', ['email' => "learner{$i}@example.com"])
+                ->assertStatus(422);
+        }
+
+        $this->postJson('/api/register', ['email' => 'another@example.com'])
+            ->assertStatus(429);
+    }
+
     public function test_active_email_cannot_be_registered_again(): void
     {
         User::factory()->create(['email' => 'ann@x.com']);

@@ -34,12 +34,22 @@ class AuthController extends Controller
             ]);
         }
 
+        if ($this->otp->isInCooldown($user)) {
+            return response()->json([
+                'message' => 'Please wait a minute before requesting another code.',
+            ], 429);
+        }
+
         $user->fill($validated);
         $user->email_verified_at = null;
         $user->password_setup_hash = null;
         $user->password_setup_expires_at = null;
         $user->save();
-        $this->sendCode($user);
+        if (! $this->sendCode($user)) {
+            return response()->json([
+                'message' => 'Please wait a minute before requesting another code.',
+            ], 429);
+        }
 
         return response()->json([
             'verification_required' => true,

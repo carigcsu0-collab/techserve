@@ -71,6 +71,31 @@ The Laravel framework is open-sourced software licensed under the [MIT license](
 - `artisan serve` is PHP's built-in server: fine for a small private/LAN deployment. For public traffic use nginx/Apache + php-fpm (document root `public/`) and TLS.
 - Make `storage/` and `bootstrap/cache/` writable by the service user, and back up `database/database.sqlite`.
 
+### Registration capacity and OTP email
+
+Registration and resend are limited to 200 requests per IP per minute;
+verification and password setup are each limited to 300. Each endpoint also
+limits requests per email address independently. These limits allow 100 learners
+behind one shared IP to complete registration, while retaining per-address and
+per-network abuse limits. Configure trusted proxies correctly so the API sees
+the real client IP; do not blindly trust forwarded headers from the internet.
+If running multiple API instances, use a shared cache store with atomic rate
+limit operations, or the limits will be applied separately on each instance.
+
+OTP email is sent synchronously: the registration API returns success only
+after the configured mail transport accepts it. `MAIL_MAILER=log` does not
+deliver email. Use a configured SMTP provider with capacity for the expected
+signup bursts and verify actual inbox delivery and provider quotas. The code
+expires after ten minutes. Load-test a production-like staging environment,
+including the database, mail provider, proxy and course media, before assuming
+that 100 simultaneous learners will be responsive. The Flutter client has a
+15-second API receive timeout; monitor tail latency, errors and SMTP failures.
+
+The Docker image is built from the GitHub `main` branch, so local changes do
+not reach the server until they are deployed from that branch and the stack is
+rebuilt. Do not use Laravel's single-process development server for a
+production capacity test.
+
 ### Offline course synchronization
 
 Deploy the offline API with the Android client and run `php artisan migrate --force`
