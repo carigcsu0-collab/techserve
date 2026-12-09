@@ -290,4 +290,89 @@ void main() {
     disposed = true;
     debugDefaultTargetPlatformOverride = null;
   });
+
+  testWidgets('qualification progress follows the displayed lessons', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    var completed = 1;
+    var total = 2;
+    final container = ProviderContainer(
+      overrides: [
+        authProvider.overrideWith(_Auth.new),
+        qualificationDetailProvider.overrideWith(
+          (ref, id) async => (
+            qualification: Qualification.fromJson({
+              'id': 5,
+              'title': 'Course',
+              'description': 'Description',
+            }),
+            lessons: List.generate(
+              total,
+              (index) => Lesson(
+                id: index + 1,
+                title: 'Lesson ${index + 1}',
+                description: 'Description',
+                mediaUrl: null,
+                mediaType: 'image',
+                orderIndex: index + 1,
+                isUnlocked: true,
+                isCompleted: index < completed,
+                qualificationId: 5,
+              ),
+            ),
+            exams: const ExamStatuses(),
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    await container.read(authProvider.future);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(
+          home: QualificationDetailScreen(qualificationId: 5),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('1 of 2 lessons completed'), findsOneWidget);
+    expect(
+      tester
+          .widget<LinearProgressIndicator>(
+            find.byType(LinearProgressIndicator).first,
+          )
+          .value,
+      0.5,
+    );
+
+    completed = 2;
+    container.invalidate(qualificationDetailProvider(5));
+    await tester.pumpAndSettle();
+    expect(find.text('Completed. All 2 lessons passed.'), findsOneWidget);
+    expect(
+      tester
+          .widget<LinearProgressIndicator>(
+            find.byType(LinearProgressIndicator).first,
+          )
+          .value,
+      1,
+    );
+
+    total = 0;
+    container.invalidate(qualificationDetailProvider(5));
+    await tester.pumpAndSettle();
+    expect(find.text('0 of 0 lessons completed'), findsOneWidget);
+    expect(
+      tester
+          .widget<LinearProgressIndicator>(
+            find.byType(LinearProgressIndicator).first,
+          )
+          .value,
+      0,
+    );
+    debugDefaultTargetPlatformOverride = null;
+  });
 }

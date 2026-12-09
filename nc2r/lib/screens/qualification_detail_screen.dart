@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../models/lesson.dart';
 import '../models/qualification.dart';
 import '../providers/api_provider.dart';
 import '../providers/auth_provider.dart';
@@ -295,7 +296,7 @@ class _QualificationDetailScreenState
                         : 'Progress syncs automatically when online.',
                   ),
                 ),
-              _Header(qualification: data.qualification),
+              _Header(qualification: data.qualification, lessons: data.lessons),
               if (data.exams.pre != null)
                 _ExamCard(
                   title: 'Pre-Test',
@@ -429,13 +430,17 @@ class _ExamCard extends StatelessWidget {
 
 class _Header extends StatelessWidget {
   final Qualification qualification;
+  final List<Lesson> lessons;
 
-  const _Header({required this.qualification});
+  const _Header({required this.qualification, required this.lessons});
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final q = qualification;
+    final total = lessons.length;
+    final completed = lessons.where((lesson) => lesson.isCompleted).length;
+    final isCompleted = total > 0 && completed == total;
 
     return Container(
       width: double.infinity,
@@ -459,12 +464,15 @@ class _Header extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 16),
-          LinearProgressIndicator(value: q.progress, minHeight: 8),
+          LinearProgressIndicator(
+            value: total == 0 ? 0 : completed / total,
+            minHeight: 8,
+          ),
           const SizedBox(height: 8),
           Text(
-            q.isCompleted
-                ? 'Completed. All ${q.lessonCount} lessons passed.'
-                : '${q.completedCount} of ${q.lessonCount} lessons completed',
+            isCompleted
+                ? 'Completed. All $total lessons passed.'
+                : '$completed of $total lessons completed',
             style: theme.textTheme.labelLarge?.copyWith(
               color: theme.colorScheme.onPrimaryContainer,
             ),
