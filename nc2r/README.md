@@ -10,6 +10,8 @@ their existing behavior. Android users can allow notification permission after
 signing in. Push delivery also requires the API's Firebase service account and
 worker configuration described in the API README. In-app notifications work
 on all supported platforms when the matching API is deployed.
+Android push uses Firebase installation ID registration, enabled in the app
+manifest; it must remain enabled when using `register()` and `onRegistered`.
 
 ### Android release signing
 
