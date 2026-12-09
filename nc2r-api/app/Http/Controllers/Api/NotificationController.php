@@ -6,6 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Models\AppNotification;
 use App\Models\NotificationDevice;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\Rule;
 
 class NotificationController extends Controller
 {
@@ -39,5 +41,25 @@ class NotificationController extends Controller
         ]);
 
         return response()->json(['registered' => true]);
+    }
+
+    public function reportDiagnostic(Request $request)
+    {
+        $data = $request->validate([
+            'stage' => ['required', Rule::in([
+                'initialize', 'permission', 'register', 'device_registration',
+                'registration_events', 'message_events',
+            ])],
+            'code' => ['required', Rule::in([
+                'service_unavailable', 'firebase_auth', 'invalid_api_key',
+                'missing_sender_id', 'missing_service', 'permission_denied',
+                'network', 'api_unauthorized', 'api_forbidden', 'api_not_found',
+                'api_invalid', 'api_throttled', 'api_server_error', 'other',
+            ])],
+        ]);
+
+        Log::channel('stderr')->error('Android push registration failed', $data);
+
+        return response()->json(['reported' => true]);
     }
 }

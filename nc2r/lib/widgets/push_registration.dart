@@ -5,9 +5,65 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/services.dart';
 
 import '../providers/api_provider.dart';
 import '../providers/auth_provider.dart';
+import '../services/api_service.dart';
+
+@visibleForTesting
+String pushDiagnosticCode(Object error) {
+  if (error is ApiException) {
+    if (error.isConnectionFailure) return 'network';
+    switch (error.statusCode) {
+      case 401:
+        return 'api_unauthorized';
+      case 403:
+        return 'api_forbidden';
+      case 404:
+        return 'api_not_found';
+      case 422:
+        return 'api_invalid';
+      case 429:
+        return 'api_throttled';
+    }
+    if (error.statusCode != null && error.statusCode! >= 500) {
+      return 'api_server_error';
+    }
+    return 'other';
+  }
+  final String details;
+  if (error is FirebaseException) {
+    details = '${error.code} ${error.message ?? ''}'.toUpperCase();
+  } else if (error is PlatformException) {
+    details = '${error.code} ${error.message ?? ''}'.toUpperCase();
+  } else {
+    return 'other';
+  }
+  if (details.contains('SERVICE_NOT_AVAILABLE') ||
+      details.contains('SERVICE-UNAVAILABLE')) {
+    return 'service_unavailable';
+  }
+  if (details.contains('FIS_AUTH_ERROR') ||
+      details.contains('AUTHENTICATION_FAILED')) {
+    return 'firebase_auth';
+  }
+  if (details.contains('API_KEY_INVALID') ||
+      details.contains('INVALID-API-KEY')) {
+    return 'invalid_api_key';
+  }
+  if (details.contains('MISSING_SENDER_ID')) return 'missing_sender_id';
+  if (details.contains('MISSING_INSTANCEID_SERVICE')) return 'missing_service';
+  if (details.contains('PERMISSION_DENIED') ||
+      details.contains('PERMISSION-DENIED')) {
+    return 'permission_denied';
+  }
+  if (details.contains('NETWORK_ERROR') ||
+      details.contains('NETWORK-REQUEST-FAILED')) {
+    return 'network';
+  }
+  return 'other';
+}
 
 class PushRegistration extends ConsumerStatefulWidget {
   const PushRegistration({
@@ -59,7 +115,24 @@ class _PushRegistrationState extends ConsumerState<PushRegistration>
     await ref.read(apiServiceProvider).registerNotificationDevice(token);
   }
 
-  void _report(Object error, StackTrace stack) {
+  Future<void> _sendDiagnostic(String stage, Object error) async {
+    if (!mounted || ref.read(authProvider).value?.id != widget.userId) return;
+    try {
+      await ref
+          .read(apiServiceProvider)
+          .reportPushDiagnostic(stage, pushDiagnosticCode(error));
+    } catch (diagnosticError, diagnosticStack) {
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: diagnosticError,
+          stack: diagnosticStack,
+          library: 'push diagnostics',
+        ),
+      );
+    }
+  }
+
+  void _report(String stage, Object error, StackTrace stack) {
     FlutterError.reportError(
       FlutterErrorDetails(
         exception: error,
@@ -67,6 +140,7 @@ class _PushRegistrationState extends ConsumerState<PushRegistration>
         library: 'push notifications',
       ),
     );
+    unawaited(_sendDiagnostic(stage, error));
     if (mounted) {
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
         const SnackBar(
@@ -81,28 +155,44 @@ class _PushRegistrationState extends ConsumerState<PushRegistration>
   Future<void> _register() async {
     if (_registering) return;
     _registering = true;
+    var stage = 'initialize';
     try {
       if (Firebase.apps.isEmpty) await Firebase.initializeApp();
       final messaging = FirebaseMessaging.instance;
+      stage = 'permission';
       final permission = await messaging.requestPermission();
       if (permission.authorizationStatus == AuthorizationStatus.denied) return;
-      _tokenSubscription ??= messaging.onRegistered.listen((token) {
-        unawaited(_registerToken(token).catchError(_report));
-      }, onError: _report);
-      _messageSubscription ??= FirebaseMessaging.onMessage.listen((_) {
-        if (mounted) {
-          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-            const SnackBar(
-              content: Text(
-                'You have a new notification. Open Notifications to view it.',
-              ),
+      _tokenSubscription ??= messaging.onRegistered.listen(
+        (token) {
+          unawaited(
+            _registerToken(token).catchError(
+              (Object error, StackTrace stack) =>
+                  _report('device_registration', error, stack),
             ),
           );
-        }
-      }, onError: _report);
+        },
+        onError: (Object error, StackTrace stack) =>
+            _report('registration_events', error, stack),
+      );
+      _messageSubscription ??= FirebaseMessaging.onMessage.listen(
+        (_) {
+          if (mounted) {
+            ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+              const SnackBar(
+                content: Text(
+                  'You have a new notification. Open Notifications to view it.',
+                ),
+              ),
+            );
+          }
+        },
+        onError: (Object error, StackTrace stack) =>
+            _report('message_events', error, stack),
+      );
+      stage = 'register';
       await messaging.register();
     } catch (error, stack) {
-      _report(error, stack);
+      _report(stage, error, stack);
     } finally {
       _registering = false;
     }

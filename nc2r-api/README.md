@@ -146,6 +146,12 @@ To set up Firebase push:
    contain only a generic prompt; the details remain in the authenticated app.
    On Android, allow notification permission and sign in to register the device.
 
+Android push registration failures are reported to the API container's stderr
+as `Android push registration failed` with a registration stage and an
+allowlisted error category. The report excludes device tokens, Firebase
+credentials and raw exception messages. It requires a working authenticated API
+connection; if reporting fails, the error is available only in the device logs.
+
 ## Google / Facebook login (alongside email + password)
 
 The app signs in with the provider, sends the provider token to `POST /api/auth/google` (`id_token`) or `POST /api/auth/facebook` (`access_token`), and the server verifies it and returns the normal Sanctum token. A social login with the same email links to the existing account (Facebook never links to admin accounts). Buttons only appear in the app once configured.

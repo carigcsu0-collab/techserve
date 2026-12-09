@@ -414,6 +414,10 @@ class ApiService {
     await _post('/notification-devices', {'token': token});
   }
 
+  Future<void> reportPushDiagnostic(String stage, String code) async {
+    await _post('/notification-diagnostics', {'stage': stage, 'code': code});
+  }
+
   Future<int> sendAnnouncement(String title, String body, String audience) async {
     final data = await _post('/admin/announcements', {
       'title': title,
@@ -1111,6 +1115,7 @@ class ApiService {
         _message(e),
         statusCode: e.response?.statusCode,
         code: _code(e),
+        isConnectionFailure: _isConnectionFailure(e),
       );
     }
   }

@@ -16,6 +16,7 @@ use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
@@ -81,6 +82,35 @@ class ReminderTest extends TestCase
         $this->assertDatabaseHas('notification_devices', ['user_id' => $user->id, 'token' => 'installation-id']);
         $this->withToken($token)->postJson('/api/logout')->assertOk();
         $this->assertDatabaseMissing('notification_devices', ['token' => 'installation-id']);
+    }
+
+    public function test_push_diagnostics_require_authentication_and_log_only_allowed_values(): void
+    {
+        $this->postJson('/api/notification-diagnostics', [
+            'stage' => 'register', 'code' => 'service_unavailable',
+        ])->assertUnauthorized();
+
+        Sanctum::actingAs(User::factory()->create());
+        $this->postJson('/api/notification-diagnostics', [
+            'stage' => 'register', 'code' => 'private-token',
+        ])->assertUnprocessable();
+        $this->postJson('/api/notification-diagnostics', [
+            'stage' => 'private-token', 'code' => 'other',
+        ])->assertUnprocessable();
+
+        $logger = \Mockery::mock(\Psr\Log\LoggerInterface::class);
+        $logger->shouldReceive('error')->once()->with(
+            'Android push registration failed',
+            ['stage' => 'register', 'code' => 'service_unavailable'],
+        );
+        Log::shouldReceive('channel')->once()->with('stderr')->andReturn($logger);
+
+        $this->postJson('/api/notification-diagnostics', [
+            'stage' => 'register',
+            'code' => 'service_unavailable',
+            'token' => 'private-token',
+            'message' => 'private-message',
+        ])->assertOk()->assertJsonPath('reported', true);
     }
 
     public function test_daily_summary_uses_previous_manila_day_and_excludes_admin_activity(): void

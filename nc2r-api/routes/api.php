@@ -38,6 +38,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/notifications', [NotificationController::class, 'index']);
     Route::post('/notifications/{notification}/read', [NotificationController::class, 'markRead']);
     Route::post('/notification-devices', [NotificationController::class, 'registerDevice']);
+    Route::post('/notification-diagnostics', [NotificationController::class, 'reportDiagnostic'])->middleware('throttle:10,1');
     Route::put('/user/profile', [UserController::class, 'updateProfile']);
     Route::put('/user/password', [UserController::class, 'updatePassword']);
     Route::post('/user/avatar', [UserController::class, 'updateAvatar']);
