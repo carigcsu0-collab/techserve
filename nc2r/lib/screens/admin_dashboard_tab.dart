@@ -6,6 +6,7 @@ import '../providers/api_provider.dart';
 import '../providers/auth_provider.dart';
 import '../providers/refresh_provider.dart';
 import '../services/error_messages.dart';
+import 'notifications_screen.dart';
 
 /// Dashboard tab of the admin shell: headline numbers and recent activity.
 class AdminDashboardTab extends ConsumerStatefulWidget {
@@ -54,6 +55,7 @@ class _AdminDashboardTabState extends ConsumerState<AdminDashboardTab> {
       appBar: AppBar(
         title: const Text('Dashboard'),
         actions: [
+          const NotificationsButton(isAdmin: true),
           IconButton(
             icon: const Icon(Icons.history),
             tooltip: 'Activity log',
@@ -128,6 +130,8 @@ class _AdminDashboardTabState extends ConsumerState<AdminDashboardTab> {
     final items = <(IconData, String, String)>[
       (Icons.people_alt_outlined, 'Users', '${s.users}'),
       (Icons.admin_panel_settings_outlined, 'Admins', '${s.admins}'),
+      (Icons.person_add_alt_outlined, 'New users (7 days)', '${s.newUsers7Days}'),
+      (Icons.task_alt_outlined, 'Lessons completed', '${s.completedLessons}'),
       (Icons.menu_book_outlined, 'Lessons', '${s.lessons}'),
       (Icons.quiz_outlined, 'Quiz attempts', '${s.quizSubmissions}'),
       (Icons.verified_outlined, 'Pass rate', '${s.passRate}%'),

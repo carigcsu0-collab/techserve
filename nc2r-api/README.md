@@ -82,6 +82,70 @@ server grades them again and issues certificates. If course content changes
 and grading differs, the client retains the pending result and reports the
 conflict rather than silently discarding it.
 
+### Admin dashboard and certificates
+
+The admin dashboard includes registrations over the past seven days and the
+number of completed user-lesson records, alongside quiz statistics. The Users
+tab shows individual lesson progress and quiz results.
+
+Newly generated certificates include the supplied CSU logo. Existing PDFs are
+not regenerated automatically.
+
+### Reminders and notifications
+
+Deploy the matching app and API and run `php artisan migrate --force`. The
+notification inbox is available to signed-in learners and admins; admins can
+send announcements to learners, admins, or everyone. Issuing a new
+certificate notifies the learner and admins. Existing certificates do not
+generate retroactive notifications.
+
+Run Laravel's scheduler continuously and a database queue worker. The Docker
+stack includes a scheduler and worker. For other deployments, run
+`php artisan schedule:work` and `php artisan queue:work` as supervised services.
+At 9:00 AM Asia/Manila, the scheduler sends admins a summary for the previous
+local calendar day, and reminds learners with no lesson progress, quiz, or exam
+activity in seven days. It does not repeat an inactivity reminder within seven
+days. The summary counts updated completed-lesson records and quiz/exam attempts;
+it is not a count of unique learners.
+
+Email and Android push are disabled until configured. In-app notifications are
+created regardless. Set `REMINDERS_EMAIL_ENABLED=true` and configure a working
+SMTP mailer on the API and worker; `MAIL_MAILER=log` does not send email. Set
+`REMINDERS_PUSH_ENABLED=true` on the API and scheduler only after configuring
+the worker with Firebase credentials. Changes to these variables require
+redeploying the affected services. Previously created notifications are not
+retroactively delivered when a channel is enabled.
+
+To set up Firebase push:
+
+1. In Firebase Console, open the same project as the Android app, enable the
+   Cloud Messaging API, and generate a service-account key under Project
+   settings > Service accounts. Keep the JSON private and outside the
+   repository and web root. The service account needs permission to send FCM
+   messages for this project.
+2. Mount that file read-only into the Docker worker, for example in a private
+   `docker-compose.override.yml`:
+
+   ```yaml
+   services:
+     worker:
+       volumes:
+         - type: bind
+           source: ${FIREBASE_SERVICE_ACCOUNT_HOST_PATH:?Set the host key path}
+           target: /run/secrets/firebase-service-account.json
+           read_only: true
+   ```
+
+3. Set `FIREBASE_SERVICE_ACCOUNT_HOST_PATH` to the private host file and
+   `FIREBASE_SERVICE_ACCOUNT=/run/secrets/firebase-service-account.json` in
+   the stack environment. Ensure the worker's UID 33 can read the mounted key.
+   Never commit or share the service-account key. For non-Docker deployments,
+   set `FIREBASE_SERVICE_ACCOUNT` to a private readable path on the worker.
+4. Configure SMTP, enable the desired reminder channels, and redeploy. Check
+   `php artisan queue:failed` and worker logs for delivery errors. Push messages
+   contain only a generic prompt; the details remain in the authenticated app.
+   On Android, allow notification permission and sign in to register the device.
+
 ## Google / Facebook login (alongside email + password)
 
 The app signs in with the provider, sends the provider token to `POST /api/auth/google` (`id_token`) or `POST /api/auth/facebook` (`access_token`), and the server verifies it and returns the normal Sanctum token. A social login with the same email links to the existing account (Facebook never links to admin accounts). Buttons only appear in the app once configured.

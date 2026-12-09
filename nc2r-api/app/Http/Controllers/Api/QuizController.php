@@ -8,9 +8,8 @@ use App\Models\Quiz;
 use App\Models\QuizSubmission;
 use App\Models\User;
 use App\Models\UserProgress;
-use Barryvdh\DomPDF\Facade\Pdf;
+use App\Services\CertificateIssuer;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Storage;
 
 class QuizController extends Controller
 {
@@ -55,7 +54,7 @@ class QuizController extends Controller
      *
      * Payload: { "answers": { "<question_id>": "<answer>", ... } }
      */
-    public function submit(Request $request, Quiz $quiz)
+    public function submit(Request $request, Quiz $quiz, CertificateIssuer $certificates)
     {
         $validated = $request->validate([
             'answers' => ['required', 'array'],
@@ -94,7 +93,7 @@ class QuizController extends Controller
         $hasPostTest = $quiz->lesson->qualification?->activeExam(\App\Models\Exam::TYPE_POST) !== null;
 
         if ($courseCompleted && !$hasPostTest && $user->certificate_url === null) {
-            $user->update(['certificate_url' => $this->generateCertificate($user)]);
+            $certificates->issue($user);
         }
 
         $nextLesson = $quiz->lesson->next();
@@ -116,19 +115,4 @@ class QuizController extends Controller
         return $totalLessons > 0 && $user->completedLessons()->count() >= $totalLessons;
     }
 
-    private function generateCertificate(User $user): string
-    {
-        $path = "certificates/certificate-{$user->id}.pdf";
-
-        $pdf = Pdf::loadView('certificate', [
-            'name' => $user->name,
-            'course' => 'NC II Reviewer — Computer Systems Servicing',
-            'date' => now()->format('F d, Y'),
-            'certificateId' => sprintf('NC2R-%06d-%s', $user->id, now()->format('Y')),
-        ])->setPaper('a4', 'landscape');
-
-        Storage::disk('public')->put($path, $pdf->output());
-
-        return asset("storage/{$path}");
-    }
 }

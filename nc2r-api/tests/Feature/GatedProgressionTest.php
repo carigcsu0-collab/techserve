@@ -138,6 +138,7 @@ class GatedProgressionTest extends TestCase
         Storage::fake('public');
         [$lessonOne, $lessonTwo, $quizOne, $quizTwo] = $this->seedCourse();
         $user = User::factory()->create();
+        $admin = User::factory()->create(['role' => 'admin']);
         Sanctum::actingAs($user);
 
         $allCorrect = fn ($quiz) => $quiz->questions->mapWithKeys(fn ($q) => [$q->id => $q->correct_answer]);
@@ -158,5 +159,22 @@ class GatedProgressionTest extends TestCase
 
         $this->assertTrue(Storage::disk('public')->exists("certificates/certificate-{$user->id}.pdf"));
         $this->assertSame($certificateUrl, $user->fresh()->certificate_url);
+        $this->assertDatabaseHas('app_notifications', ['user_id' => $user->id, 'kind' => 'certificate']);
+        $this->assertDatabaseHas('app_notifications', ['user_id' => $admin->id, 'kind' => 'certificate']);
+    }
+
+    public function test_certificate_template_contains_the_supplied_csu_logo(): void
+    {
+        $html = view('certificate', [
+            'name' => 'Learner',
+            'course' => 'Course',
+            'date' => 'January 1, 2026',
+            'certificateId' => 'TEST-1',
+        ])->render();
+
+        $this->assertStringContainsString(
+            'data:image/png;base64,'.base64_encode(file_get_contents(public_path('csu-logo.png'))),
+            $html,
+        );
     }
 }

@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/admin_models.dart';
+import '../models/app_notification.dart';
 import '../models/app_user.dart';
 import '../models/exam.dart';
 import '../models/lesson.dart';
@@ -392,6 +393,34 @@ class ApiService {
   Future<AppUser> fetchUser() async {
     final data = await _get('/user');
     return AppUser.fromJson(data);
+  }
+
+  Future<({List<AppNotification> notifications, bool hasMore})>
+  fetchNotifications(int page) async {
+    final data = await _get('/notifications?page=$page');
+    return (
+      notifications: (data['data'] as List<dynamic>)
+          .map((item) => AppNotification.fromJson(item as Map<String, dynamic>))
+          .toList(),
+      hasMore: (data['current_page'] as int) < (data['last_page'] as int),
+    );
+  }
+
+  Future<void> markNotificationRead(int id) async {
+    await _post('/notifications/$id/read', {});
+  }
+
+  Future<void> registerNotificationDevice(String token) async {
+    await _post('/notification-devices', {'token': token});
+  }
+
+  Future<int> sendAnnouncement(String title, String body, String audience) async {
+    final data = await _post('/admin/announcements', {
+      'title': title,
+      'body': body,
+      'audience': audience,
+    });
+    return data['recipients'] as int;
   }
 
   /// Only the fields passed are sent; the server keeps the rest unchanged.

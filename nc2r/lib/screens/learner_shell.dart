@@ -14,6 +14,7 @@ import '../widgets/qualification_card.dart';
 import '../widgets/offline_download_status_tile.dart';
 import 'certificate_screen.dart';
 import 'lesson_detail_screen.dart';
+import 'notifications_screen.dart';
 import 'profile_screen.dart';
 import 'qualification_detail_screen.dart';
 
@@ -112,6 +113,7 @@ class _HomeTab extends ConsumerWidget {
       appBar: AppBar(
         title: const Text('TechServe'),
         actions: [
+          const NotificationsButton(),
           if (user?.certificateUrl != null)
             IconButton(
               icon: const Icon(Icons.workspace_premium),

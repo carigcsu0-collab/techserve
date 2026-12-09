@@ -11,6 +11,7 @@ import 'screens/learner_shell.dart';
 import 'screens/login_screen.dart';
 import 'screens/splash_screen.dart';
 import 'services/update_service.dart';
+import 'widgets/push_registration.dart';
 
 void main() {
   runApp(const ProviderScope(child: NC2RApp()));
@@ -176,11 +177,11 @@ class _AuthGateState extends ConsumerState<AuthGate>
         child = const LoginScreen();
         stateKey = 'login';
       } else if (user.isAdmin) {
-        child = const AdminShell();
-        stateKey = 'admin';
+        child = PushRegistration(userId: user.id, child: const AdminShell());
+        stateKey = 'admin-${user.id}';
       } else {
-        child = const LearnerShell();
-        stateKey = 'learner';
+        child = PushRegistration(userId: user.id, child: const LearnerShell());
+        stateKey = 'learner-${user.id}';
       }
     }
 

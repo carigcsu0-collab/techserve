@@ -1,5 +1,30 @@
 # nc2r
 
+## Android Firebase configuration
+
+For Firebase-enabled Android builds, register the Android application ID
+`com.example.nc2r` in Firebase and place its `google-services.json` in
+`android/app/`. The file is local and ignored by Git. The Google Services
+Gradle plugin is applied when this file is present; builds without it retain
+their existing behavior. Android users can allow notification permission after
+signing in. Push delivery also requires the API's Firebase service account and
+worker configuration described in the API README. In-app notifications work
+on all supported platforms when the matching API is deployed.
+
+### Android release signing
+
+Release builds require a private `key.properties` and keystore in the local
+`.techserve-signing` folder under the user's home directory, or the directory
+specified by `TECHSERVE_SIGNING_DIR`. The properties are `storeFile` (relative
+to that directory), `storePassword`, `keyAlias`, and `keyPassword`. Keep both
+files private and securely backed up; losing them prevents future updates
+signed with the same key. Never commit or share the signing files.
+
+The new production key differs from the key used for older debug-signed
+releases. Android users must sync any offline progress and uninstall the old
+app before installing the first production-signed release. Uninstalling removes
+local downloads and unsynced data.
+
 ## Android offline learning
 
 Sign in online, open a qualification, and use the download icon to save its

@@ -114,6 +114,8 @@ services:
       MAIL_FROM_ADDRESS: "${MAIL_FROM_ADDRESS:-hello@example.com}"
       FACEBOOK_APP_ID: "${FACEBOOK_APP_ID:-}"
       FACEBOOK_APP_SECRET: "${FACEBOOK_APP_SECRET:-}"
+      REMINDERS_EMAIL_ENABLED: "${REMINDERS_EMAIL_ENABLED:-false}"
+      REMINDERS_PUSH_ENABLED: "${REMINDERS_PUSH_ENABLED:-false}"
 
     # Host port 8000 maps to the APP_URL in .env (http://localhost:8000).
     # To accept connections only from this machine, change this to "127.0.0.1:8000:80".
@@ -196,6 +198,7 @@ services:
       MAIL_USERNAME: "${MAIL_USERNAME:-}"
       MAIL_PASSWORD: "${MAIL_PASSWORD:-}"
       MAIL_FROM_ADDRESS: "${MAIL_FROM_ADDRESS:-hello@example.com}"
+      FIREBASE_SERVICE_ACCOUNT: "${FIREBASE_SERVICE_ACCOUNT:-}"
 
     read_only: true
     tmpfs:
@@ -215,6 +218,55 @@ services:
       - no-new-privileges:true
     pids_limit: 512
     mem_limit: 2g
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  scheduler:
+    image: nc2r-api:latest
+    container_name: nc2r-scheduler
+    restart: unless-stopped
+    depends_on:
+      - api
+    command: ["php", "artisan", "schedule:work"]
+    user: "33:33"
+    healthcheck:
+      disable: true
+    environment:
+      APP_ENV: production
+      APP_DEBUG: "false"
+      LOG_LEVEL: error
+      QUEUE_CONNECTION: database
+      APP_KEY: "${APP_KEY?Set APP_KEY in the stack environment}"
+      APP_URL: "${APP_URL:-https://dtc-main-pc.tail9ac631.ts.net/app2}"
+      DB_CONNECTION: "${DB_CONNECTION:-mysql}"
+      DB_HOST: "${DB_HOST?Set DB_HOST in the stack environment}"
+      DB_PORT: "${DB_PORT:-3306}"
+      DB_DATABASE: "${DB_DATABASE?Set DB_DATABASE in the stack environment}"
+      DB_USERNAME: "${DB_USERNAME?Set DB_USERNAME in the stack environment}"
+      DB_PASSWORD: "${DB_PASSWORD?Set DB_PASSWORD in the stack environment}"
+      REMINDERS_EMAIL_ENABLED: "${REMINDERS_EMAIL_ENABLED:-false}"
+      REMINDERS_PUSH_ENABLED: "${REMINDERS_PUSH_ENABLED:-false}"
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /run
+      - /var/www/html/bootstrap/cache:mode=0775,uid=33,gid=33
+    volumes:
+      - type: bind
+        source: ${MEDIA_HOST_PATH:?Set MEDIA_HOST_PATH in .env, e.g. D:/nc2r/uploads}
+        target: /var/www/html/storage/app
+        bind:
+          create_host_path: false
+      - nc2r-storage:/var/www/html/storage
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    mem_limit: 512m
     logging:
       driver: json-file
       options:

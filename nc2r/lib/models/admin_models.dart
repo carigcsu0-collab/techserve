@@ -1,6 +1,8 @@
 class DashboardStats {
   final int users;
   final int admins;
+  final int newUsers7Days;
+  final int completedLessons;
   final int lessons;
   final int quizSubmissions;
   final int passRate;
@@ -9,6 +11,8 @@ class DashboardStats {
   const DashboardStats({
     required this.users,
     required this.admins,
+    required this.newUsers7Days,
+    required this.completedLessons,
     required this.lessons,
     required this.quizSubmissions,
     required this.passRate,
@@ -19,6 +23,8 @@ class DashboardStats {
     return DashboardStats(
       users: json['users'] as int? ?? 0,
       admins: json['admins'] as int? ?? 0,
+      newUsers7Days: json['new_users_7_days'] as int? ?? 0,
+      completedLessons: json['completed_lessons'] as int? ?? 0,
       lessons: json['lessons'] as int? ?? 0,
       quizSubmissions: json['quiz_submissions'] as int? ?? 0,
       passRate: json['pass_rate'] as int? ?? 0,

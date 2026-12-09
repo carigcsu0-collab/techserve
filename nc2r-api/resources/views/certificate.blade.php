@@ -24,6 +24,7 @@
             color: #800000;
             text-transform: uppercase;
         }
+        .logo { width: 65px; height: 65px; object-fit: contain; }
         h1 {
             font-size: 42px;
             color: #800000;
@@ -63,6 +64,7 @@
 <body>
     <div class="frame">
         <div class="inner">
+            <img class="logo" src="data:image/png;base64,{{ base64_encode(file_get_contents(public_path('csu-logo.png'))) }}" alt="Cagayan State University logo">
             <div class="brand">NC2R &mdash; NC II Reviewer</div>
             <h1>Certificate of Completion</h1>
             <div class="subtitle">This certificate is proudly presented to</div>

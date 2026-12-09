@@ -139,6 +139,6 @@ class OfflineController extends Controller
         $user = $request->user();
         abort_unless($user->isAdmin() || $quiz->lesson->isUnlockedFor($user), 403, 'This lesson is locked.');
 
-        return app(QuizController::class)->submit($request, $quiz);
+        return app(QuizController::class)->submit($request, $quiz, app(CertificateIssuer::class));
     }
 }

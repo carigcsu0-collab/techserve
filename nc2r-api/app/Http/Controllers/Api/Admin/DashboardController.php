@@ -7,7 +7,7 @@ use App\Models\AdminAuditLog;
 use App\Models\Lesson;
 use App\Models\QuizSubmission;
 use App\Models\User;
-use Illuminate\Http\Request;
+use App\Models\UserProgress;
 
 class DashboardController extends Controller
 {
@@ -21,6 +21,8 @@ class DashboardController extends Controller
             'stats' => [
                 'users' => User::count(),
                 'admins' => User::where('role', 'admin')->count(),
+                'new_users_7_days' => User::where('created_at', '>=', now()->subDays(7))->count(),
+                'completed_lessons' => UserProgress::where('is_completed', true)->count(),
                 'lessons' => Lesson::count(),
                 'quiz_submissions' => $totalSubmissions,
                 'pass_rate' => $totalSubmissions > 0 ? (int) round($passed * 100 / $totalSubmissions) : 0,

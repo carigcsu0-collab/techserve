@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Lesson;
 use App\Models\Quiz;
 use App\Models\User;
+use App\Models\UserProgress;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
@@ -16,6 +17,24 @@ class AdminAccessTest extends TestCase
     private function admin(): User
     {
         return User::factory()->create(['role' => 'admin']);
+    }
+
+    public function test_dashboard_reports_recent_registrations_and_completed_lessons(): void
+    {
+        $this->travelTo(now()->startOfDay());
+        $admin = $this->admin();
+        $learner = User::factory()->create();
+        User::factory()->create(['created_at' => now()->subDays(8)]);
+        $completed = Lesson::factory()->create();
+        $pending = Lesson::factory()->create();
+        UserProgress::create(['user_id' => $learner->id, 'lesson_id' => $completed->id, 'is_completed' => true]);
+        UserProgress::create(['user_id' => $learner->id, 'lesson_id' => $pending->id, 'is_completed' => false]);
+
+        Sanctum::actingAs($admin);
+        $this->getJson('/api/admin/dashboard')
+            ->assertOk()
+            ->assertJsonPath('stats.new_users_7_days', 2)
+            ->assertJsonPath('stats.completed_lessons', 1);
     }
 
     public function test_regular_users_cannot_access_admin_routes(): void
