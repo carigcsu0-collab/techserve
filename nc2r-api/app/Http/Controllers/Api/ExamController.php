@@ -91,7 +91,7 @@ class ExamController extends Controller
 
         $certificateUrl = $user->certificate_url;
         if ($exam->type === Exam::TYPE_POST && $passed) {
-            $certificateUrl = $certificates->issue($user);
+            $certificateUrl = $certificates->issue($user, $qualification);
         }
 
         return response()->json([
@@ -126,7 +126,7 @@ class ExamController extends Controller
         if ($qualification !== null
             && $qualification->activeExam(Exam::TYPE_POST) === null
             && $this->lessonsDone($qualification, $user)) {
-            $certificateUrl = $certificates->issue($user);
+            $certificateUrl = $certificates->issue($user, $qualification);
         }
 
         return response()->json([

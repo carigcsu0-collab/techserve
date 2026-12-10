@@ -49,7 +49,8 @@ class OfflineLearningTest extends TestCase
     {
         [$qualification, , $second, $quiz] = $this->course();
         $this->getJson("/api/qualifications/{$qualification->id}/offline")->assertUnauthorized();
-        Sanctum::actingAs(User::factory()->create());
+        $user = User::factory()->create();
+        Sanctum::actingAs($user);
 
         $this->getJson("/api/qualifications/{$qualification->id}")
             ->assertJsonPath('lessons.1.media_url', null);
@@ -58,7 +59,8 @@ class OfflineLearningTest extends TestCase
             ->assertJsonPath('detail.lessons.1.id', $second->id)
             ->assertJsonPath('detail.lessons.1.is_unlocked', false)
             ->assertJsonPath('detail.lessons.1.media_url', 'https://example.test/second.mp4')
-            ->assertJsonPath("quizzes.{$quiz->lesson_id}.questions.0.correct_answer", 'a');
+            ->assertJsonPath("quizzes.{$quiz->lesson_id}.questions.0.correct_answer", 'a')
+            ->assertJsonPath('learning_reset_version', $user->learning_reset_version);
     }
 
     public function test_offline_action_is_idempotent_and_rejects_changed_payload(): void
@@ -86,6 +88,27 @@ class OfflineLearningTest extends TestCase
         ]);
         $action['answers'][(string) $question->id] = 'b';
         $this->postJson('/api/offline/actions', $action)->assertStatus(409);
+    }
+
+    public function test_offline_actions_from_before_learning_reset_are_rejected(): void
+    {
+        [, , , $quiz, $question] = $this->course();
+        $user = User::factory()->create();
+        $user->forceFill(['learning_reset_version' => 1])->save();
+        Sanctum::actingAs($user);
+
+        $this->postJson('/api/offline/actions', [
+            'action_id' => str_repeat('c', 32),
+            'type' => 'quiz',
+            'target_id' => $quiz->id,
+            'answers' => [(string) $question->id => 'a'],
+            'learning_reset_version' => 0,
+        ])
+            ->assertStatus(409)
+            ->assertJsonPath('message', 'An administrator reset your learning data. Remove this offline download, discard its pending actions, and download it again before syncing.');
+
+        $this->assertDatabaseCount('offline_actions', 0);
+        $this->assertDatabaseCount('quiz_submissions', 0);
     }
 
     public function test_sync_does_not_allow_completing_a_locked_lesson(): void

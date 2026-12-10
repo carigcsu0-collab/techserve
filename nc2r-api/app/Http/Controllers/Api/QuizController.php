@@ -93,7 +93,7 @@ class QuizController extends Controller
         $hasPostTest = $quiz->lesson->qualification?->activeExam(\App\Models\Exam::TYPE_POST) !== null;
 
         if ($courseCompleted && !$hasPostTest && $user->certificate_url === null) {
-            $certificates->issue($user);
+            $certificates->issue($user, $quiz->lesson->qualification);
         }
 
         $nextLesson = $quiz->lesson->next();

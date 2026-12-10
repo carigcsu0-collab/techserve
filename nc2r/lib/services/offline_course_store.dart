@@ -119,6 +119,7 @@ class OfflineCourseStore {
     int targetId,
     Map<int, String>? answers,
     Map<String, dynamic> expected,
+    int learningResetVersion,
   ) => {
     'action_id': List.generate(
       16,
@@ -126,6 +127,7 @@ class OfflineCourseStore {
     ).map((byte) => byte.toRadixString(16).padLeft(2, '0')).join(),
     'type': type,
     'target_id': targetId,
+    'learning_reset_version': learningResetVersion,
     if (answers != null)
       'answers': answers.map((key, value) => MapEntry(key.toString(), value)),
     'expected': expected,
@@ -194,7 +196,9 @@ class OfflineCourseStore {
         }
         lesson['is_completed'] = true;
         (course['pending'] as List).add(
-          _action('lesson', lessonId, null, {'completed': true}),
+          _action('lesson', lessonId, null, {
+            'completed': true,
+          }, (course['learning_reset_version'] as int?) ?? 0),
         );
         _updateProgress(course);
       });
@@ -221,7 +225,10 @@ class OfflineCourseStore {
     final passed = score >= (quiz['passing_score'] as int);
     if (passed) lesson['is_completed'] = true;
     (course['pending'] as List).add(
-      _action('quiz', quizId, answers, {'score': score, 'passed': passed}),
+      _action('quiz', quizId, answers, {
+        'score': score,
+        'passed': passed,
+      }, (course['learning_reset_version'] as int?) ?? 0),
     );
     _updateProgress(course);
     final lessons = _lessons(course);
@@ -299,7 +306,10 @@ class OfflineCourseStore {
     status['passed'] = status['passed'] == true || passed;
     status['best_score'] = max((status['best_score'] as int?) ?? 0, score);
     (course['pending'] as List).add(
-      _action('exam', examId, answers, {'score': score, 'passed': passed}),
+      _action('exam', examId, answers, {
+        'score': score,
+        'passed': passed,
+      }, (course['learning_reset_version'] as int?) ?? 0),
     );
     _updateProgress(course);
     return ExamResult(

@@ -4,11 +4,15 @@ namespace App\Http\Controllers\Api\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\AdminAuditLog;
+use App\Models\ExamAttempt;
 use App\Models\Lesson;
 use App\Models\QuizSubmission;
 use App\Models\User;
+use App\Models\UserProgress;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 
 class UserController extends Controller
 {
@@ -164,6 +168,47 @@ class UserController extends Controller
         );
 
         return response()->json(['user' => $this->summary($user->fresh())]);
+    }
+
+    public function resetLearning(Request $request, User $user)
+    {
+        $admin = $request->user();
+        $certificatePath = "certificates/certificate-{$user->id}.pdf";
+
+        $version = DB::transaction(function () use ($admin, $user, $certificatePath) {
+            $lockedUser = User::whereKey($user->id)->lockForUpdate()->firstOrFail();
+
+            UserProgress::where('user_id', $lockedUser->id)->delete();
+            QuizSubmission::where('user_id', $lockedUser->id)->delete();
+            ExamAttempt::where('user_id', $lockedUser->id)->delete();
+            DB::table('app_notifications')
+                ->where('user_id', $lockedUser->id)
+                ->where('kind', 'certificate')
+                ->delete();
+
+            if (Storage::disk('public')->exists($certificatePath)
+                && ! Storage::disk('public')->delete($certificatePath)) {
+                throw new \RuntimeException('Could not remove the learner certificate file.');
+            }
+
+            $lockedUser->certificate_url = null;
+            $lockedUser->learning_reset_version++;
+            $lockedUser->save();
+
+            AdminAuditLog::record(
+                $admin,
+                'user.learning_reset',
+                "Reset learning data for {$lockedUser->email}",
+                $lockedUser,
+            );
+
+            return $lockedUser->learning_reset_version;
+        });
+
+        return response()->json([
+            'message' => 'Learner progress, attempts, and certificate were reset.',
+            'learning_reset_version' => $version,
+        ]);
     }
 
     public function destroy(Request $request, User $user)

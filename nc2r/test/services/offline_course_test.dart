@@ -12,6 +12,7 @@ import 'package:nc2r/services/offline_media.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 Map<String, dynamic> _package() => {
+  'learning_reset_version': 4,
   'detail': {
     'qualification': {
       'id': 5,
@@ -230,6 +231,12 @@ void main() {
       expect(
         (restored['pending'] as List).map((action) => action['type']).toList(),
         ['exam', 'quiz', 'lesson', 'exam'],
+      );
+      expect(
+        (restored['pending'] as List)
+            .map((action) => action['learning_reset_version'])
+            .toSet(),
+        {4},
       );
       expect(await store.course(2, 5), isNull);
       await expectLater(store.save(1, 5, _package()), throwsStateError);

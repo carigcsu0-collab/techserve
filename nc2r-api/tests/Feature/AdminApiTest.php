@@ -3,11 +3,16 @@
 namespace Tests\Feature;
 
 use App\Models\AdminAuditLog;
+use App\Models\ExamAttempt;
 use App\Models\Lesson;
+use App\Models\Qualification;
 use App\Models\Quiz;
 use App\Models\QuizSubmission;
 use App\Models\User;
+use App\Models\UserProgress;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -117,6 +122,110 @@ class AdminApiTest extends TestCase
         $this->putJson("/api/admin/users/{$other->id}/role", ['role' => 'user'])
             ->assertOk()->assertJsonPath('user.role', 'user');
         $this->assertSame('user', $other->fresh()->role);
+    }
+
+    public function test_admin_can_reset_a_users_learning_data(): void
+    {
+        Storage::fake('public');
+        $admin = $this->admin();
+        $learner = User::factory()->create();
+        $learner->update([
+            'certificate_url' => "https://example.test/storage/certificates/certificate-{$learner->id}.pdf",
+        ]);
+        $qualification = Qualification::create([
+            'title' => 'Course',
+            'description' => 'Description',
+            'order_index' => 1,
+        ]);
+        $lesson = $qualification->lessons()->create([
+            'title' => 'Lesson',
+            'description' => 'Body',
+            'media_type' => 'image',
+            'media_url' => 'https://example.test/lesson.png',
+            'order_index' => 1,
+        ]);
+        $quiz = $lesson->quiz()->create(['passing_score' => 75]);
+        $exam = $qualification->exams()->create(['type' => 'pre', 'passing_score' => 75]);
+
+        UserProgress::create([
+            'user_id' => $learner->id,
+            'lesson_id' => $lesson->id,
+            'is_completed' => true,
+            'score' => 100,
+        ]);
+        QuizSubmission::create([
+            'user_id' => $learner->id,
+            'quiz_id' => $quiz->id,
+            'score' => 100,
+            'passed' => true,
+            'answers' => [],
+        ]);
+        ExamAttempt::create([
+            'user_id' => $learner->id,
+            'exam_id' => $exam->id,
+            'score' => 100,
+            'passed' => true,
+            'correct' => 1,
+            'total' => 1,
+            'answers' => [],
+        ]);
+        Storage::disk('public')->put(
+            "certificates/certificate-{$learner->id}.pdf",
+            'certificate',
+        );
+        DB::table('app_notifications')->insert([
+            'user_id' => $learner->id,
+            'title' => 'Certificate available',
+            'body' => 'Your certificate is ready.',
+            'kind' => 'certificate',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        DB::table('offline_actions')->insert([
+            'user_id' => $learner->id,
+            'action_id' => str_repeat('a', 32),
+            'payload_hash' => str_repeat('b', 64),
+            'response' => json_encode(['result' => ['completed' => true]], JSON_THROW_ON_ERROR),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        Sanctum::actingAs($admin);
+
+        $this->postJson("/api/admin/users/{$learner->id}/reset-learning")
+            ->assertOk()
+            ->assertJsonPath('learning_reset_version', 1);
+
+        $this->assertDatabaseMissing('user_progress', ['user_id' => $learner->id]);
+        $this->assertDatabaseMissing('quiz_submissions', ['user_id' => $learner->id]);
+        $this->assertDatabaseMissing('exam_attempts', ['user_id' => $learner->id]);
+        $this->assertDatabaseMissing('app_notifications', [
+            'user_id' => $learner->id,
+            'kind' => 'certificate',
+        ]);
+        $this->assertDatabaseHas('offline_actions', [
+            'user_id' => $learner->id,
+            'action_id' => str_repeat('a', 32),
+        ]);
+        $this->assertNull($learner->fresh()->certificate_url);
+        $this->assertSame(1, $learner->fresh()->learning_reset_version);
+        Storage::disk('public')->assertMissing("certificates/certificate-{$learner->id}.pdf");
+        $this->assertDatabaseHas('admin_audit_logs', [
+            'admin_id' => $admin->id,
+            'action' => 'user.learning_reset',
+            'subject_id' => $learner->id,
+        ]);
+    }
+
+    public function test_non_admin_cannot_reset_a_users_learning_data(): void
+    {
+        $learner = User::factory()->create();
+        $target = User::factory()->create();
+        Sanctum::actingAs($learner);
+
+        $this->postJson("/api/admin/users/{$target->id}/reset-learning")
+            ->assertForbidden();
+
+        $this->assertSame(0, $target->fresh()->learning_reset_version);
     }
 
     public function test_non_admin_cannot_change_roles(): void

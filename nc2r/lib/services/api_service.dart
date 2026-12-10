@@ -968,6 +968,10 @@ class ApiService {
     await _delete('/admin/users/$id');
   }
 
+  Future<void> resetUserLearningData(int id) async {
+    await _post('/admin/users/$id/reset-learning', {});
+  }
+
   // ---- Admin: qualifications ----
 
   Future<List<Qualification>> fetchAdminQualifications() async {

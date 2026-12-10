@@ -163,18 +163,26 @@ class GatedProgressionTest extends TestCase
         $this->assertDatabaseHas('app_notifications', ['user_id' => $admin->id, 'kind' => 'certificate']);
     }
 
-    public function test_certificate_template_contains_the_supplied_csu_logo(): void
+    public function test_certificate_template_contains_the_supplied_logo_and_completion_details(): void
     {
+        $qualificationTitle = 'Computer Systems Servicing (CSS) NC II';
         $html = view('certificate', [
             'name' => 'Learner',
-            'course' => 'Course',
+            'qualificationTitle' => $qualificationTitle,
             'date' => 'January 1, 2026',
-            'certificateId' => 'TEST-1',
         ])->render();
 
         $this->assertStringContainsString(
             'data:image/png;base64,'.base64_encode(file_get_contents(public_path('csu-logo.png'))),
             $html,
         );
+        $this->assertStringContainsString('for completing the self-paced training in', $html);
+        $this->assertStringContainsString($qualificationTitle, $html);
+        $this->assertStringContainsString('Issued on January 1, 2026', $html);
+        $this->assertStringContainsString('PROF. CHARMIE S. CALVO, DIT', $html);
+        $this->assertStringContainsString('CICS Dean', $html);
+        $this->assertStringContainsString('ENGR. AUDY R. QUEBRAL, DPA', $html);
+        $this->assertStringNotContainsString('Certificate ID', $html);
+        $this->assertStringNotContainsString('NC2R &mdash; NC II Reviewer', $html);
     }
 }

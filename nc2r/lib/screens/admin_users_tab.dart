@@ -388,6 +388,13 @@ class _AdminUserDetailScreenState extends ConsumerState<AdminUserDetailScreen> {
     }
   }
 
+  void _showError(Object error) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(friendlyError(error))));
+  }
+
   Future<void> _setRole(bool makeAdmin) async {
     final detail = _detail;
     if (detail == null) return;
@@ -413,6 +420,52 @@ class _AdminUserDetailScreenState extends ConsumerState<AdminUserDetailScreen> {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text(friendlyError(e))));
       }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _resetLearningData() async {
+    final detail = _detail;
+    if (detail == null) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Reset learner data?'),
+        content: Text(
+          'This permanently deletes ${detail.user.name}\'s lesson progress, '
+          'quiz and exam attempts, and earned certificate. Any offline course '
+          'download must be removed and downloaded again before it can sync.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Reset data'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _saving = true);
+    try {
+      await ref.read(apiServiceProvider).resetUserLearningData(detail.user.id);
+      await _load();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Learning data reset for ${detail.user.name}.'),
+          ),
+        );
+      }
+    } catch (e) {
+      _showError(e);
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -456,6 +509,37 @@ class _AdminUserDetailScreenState extends ConsumerState<AdminUserDetailScreen> {
                           onChanged: _saving || me?.id == detail.user.id
                               ? null
                               : _setRole,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Reset learning data',
+                                style: theme.textTheme.titleMedium,
+                              ),
+                              const SizedBox(height: 4),
+                              const Text(
+                                'Clears lesson progress, quiz and exam attempts, '
+                                'and the earned certificate for this learner.',
+                              ),
+                              const SizedBox(height: 12),
+                              OutlinedButton.icon(
+                                onPressed:
+                                    _saving ? null : _resetLearningData,
+                                icon: const Icon(Icons.restart_alt),
+                                label: Text(
+                                  _saving
+                                      ? 'Resetting...'
+                                      : 'Reset learning data',
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                       const SizedBox(height: 16),

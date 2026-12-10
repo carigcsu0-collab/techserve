@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Qualification;
 use App\Models\User;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Support\Facades\DB;
@@ -14,9 +15,9 @@ class CertificateIssuer
     /**
      * Generate the learner's certificate once; returns the existing URL if present.
      */
-    public function issue(User $user): string
+    public function issue(User $user, ?Qualification $qualification = null): string
     {
-        $url = DB::transaction(function () use ($user) {
+        $url = DB::transaction(function () use ($user, $qualification) {
             $locked = User::whereKey($user->id)->lockForUpdate()->firstOrFail();
             if ($locked->certificate_url !== null) {
                 return $locked->certificate_url;
@@ -26,9 +27,8 @@ class CertificateIssuer
 
             $pdf = Pdf::loadView('certificate', [
                 'name' => $locked->name,
-                'course' => 'NC II Reviewer — Computer Systems Servicing',
+                'qualificationTitle' => $qualification?->title ?: 'Computer Systems Servicing (CSS) NC II',
                 'date' => now()->format('F d, Y'),
-                'certificateId' => sprintf('NC2R-%06d-%s', $locked->id, now()->format('Y')),
             ])->setPaper('a4', 'landscape');
 
             if (! Storage::disk('public')->put($path, $pdf->output())) {

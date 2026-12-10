@@ -7,6 +7,7 @@ use App\Models\Exam;
 use App\Models\Lesson;
 use App\Models\Qualification;
 use App\Models\Quiz;
+use App\Models\User;
 use App\Services\CertificateIssuer;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -73,6 +74,7 @@ class OfflineController extends Controller
             'detail' => $detail,
             'quizzes' => (object) $quizzes->all(),
             'exams' => (object) $exams->all(),
+            'learning_reset_version' => $request->user()->learning_reset_version,
         ])->header('Cache-Control', 'no-store');
     }
 
@@ -85,9 +87,11 @@ class OfflineController extends Controller
             'action_id' => ['required', 'string', 'regex:/\A[a-f0-9]{32}\z/'],
             'type' => ['required', 'in:lesson,quiz,exam'],
             'target_id' => ['required', 'integer', 'min:1'],
+            'learning_reset_version' => ['sometimes', 'integer', 'min:0'],
             'answers' => ['required_if:type,quiz,exam', 'array'],
             'answers.*' => ['nullable', 'string'],
         ]);
+        $learningResetVersion = (int) ($data['learning_reset_version'] ?? 0);
         $hash = hash('sha256', json_encode([
             $data['type'],
             $data['target_id'],
@@ -95,7 +99,15 @@ class OfflineController extends Controller
         ], JSON_THROW_ON_ERROR));
         $user = $request->user();
 
-        $result = DB::transaction(function () use ($data, $hash, $user, $request, $certificates) {
+        $result = DB::transaction(function () use ($data, $hash, $user, $request, $certificates, $learningResetVersion) {
+            $lockedUser = User::whereKey($user->id)->lockForUpdate()->firstOrFail();
+            abort_unless(
+                $learningResetVersion === $lockedUser->learning_reset_version,
+                409,
+                'An administrator reset your learning data. Remove this offline download, discard its pending actions, and download it again before syncing.',
+            );
+            $request->setUserResolver(fn () => $lockedUser);
+
             DB::table('offline_actions')->insertOrIgnore([
                 'user_id' => $user->id,
                 'action_id' => $data['action_id'],

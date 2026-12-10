@@ -65,6 +65,7 @@ class User extends Authenticatable
     {
         return [
             'email_verified_at' => 'datetime',
+            'learning_reset_version' => 'integer',
             'email_otp_expires_at' => 'datetime',
             'email_otp_sent_at' => 'datetime',
             'password_setup_expires_at' => 'datetime',
