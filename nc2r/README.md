@@ -3,7 +3,7 @@
 ## Android Firebase configuration
 
 For Firebase-enabled Android builds, register the Android application ID
-`com.example.nc2r` in Firebase and place its `google-services.json` in
+`com.cagayanstateuniversity.techserve` in Firebase and place its `google-services.json` in
 `android/app/`. The file is local and ignored by Git. The Google Services
 Gradle plugin is applied when this file is present; builds without it retain
 their existing behavior. Android users can allow notification permission after
@@ -15,17 +15,40 @@ manifest; it must remain enabled when using `register()` and `onRegistered`.
 
 ### Android release signing
 
-Release builds require a private `key.properties` and keystore in the local
-`.techserve-signing` folder under the user's home directory, or the directory
-specified by `TECHSERVE_SIGNING_DIR`. The properties are `storeFile` (relative
-to that directory), `storePassword`, `keyAlias`, and `keyPassword`. Keep both
-files private and securely backed up; losing them prevents future updates
-signed with the same key. Never commit or share the signing files.
+Create an upload key and `key.properties` in the local `.techserve-signing`
+folder under your home directory (or set `TECHSERVE_SIGNING_DIR` to another
+private directory). For example, in PowerShell:
 
-The new production key differs from the key used for older debug-signed
-releases. Android users must sync any offline progress and uninstall the old
-app before installing the first production-signed release. Uninstalling removes
-local downloads and unsynced data.
+```powershell
+New-Item -ItemType Directory -Force "$env:USERPROFILE\.techserve-signing"
+keytool -genkeypair -v `
+  -keystore "$env:USERPROFILE\.techserve-signing\upload-keystore.jks" `
+  -keyalg RSA -keysize 2048 -validity 10000 -alias upload
+```
+
+Create `key.properties` in that same folder with these values, using the
+passwords and alias chosen when creating the key:
+
+```properties
+storeFile=upload-keystore.jks
+storePassword=YOUR_KEYSTORE_PASSWORD
+keyAlias=upload
+keyPassword=YOUR_KEY_PASSWORD
+```
+
+Keep both files private and securely backed up; never commit or share them.
+Enroll in Play App Signing when creating the Play Console release. Build an
+Android App Bundle with `flutter build appbundle --release`; the output is
+`build/app/outputs/bundle/release/app-release.aab`. Upload that bundle to Play
+Console. Google Play distributes signed installs and updates, subject to each
+user's Play Store auto-update settings. Android no longer downloads APK updates
+directly from GitHub.
+
+The Android application ID changed from `com.example.nc2r` to
+`com.cagayanstateuniversity.techserve`. Register the new ID in Firebase and
+replace `android/app/google-services.json` with the matching configuration
+before building. Existing installs using the old ID are separate apps and
+cannot be updated in place; sync offline progress before uninstalling one.
 
 ## Android offline learning
 

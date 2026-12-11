@@ -46,15 +46,17 @@ class SettingsScreen extends ConsumerWidget {
               ),
             ),
           ),
-          const SizedBox(height: 24),
-          Card(
-            child: ListTile(
-              leading: const Icon(Icons.system_update),
-              title: const Text('Check for updates'),
-              onTap: () =>
-                  UpdateService.checkAndPrompt(context, manual: true),
+          if (UpdateService.supportsManualUpdates) ...[
+            const SizedBox(height: 24),
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.system_update),
+                title: const Text('Check for updates'),
+                onTap: () =>
+                    UpdateService.checkAndPrompt(context, manual: true),
+              ),
             ),
-          ),
+          ],
         ],
       ),
     );

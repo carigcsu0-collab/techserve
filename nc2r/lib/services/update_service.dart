@@ -21,14 +21,16 @@ class AppUpdate {
   final String fileName;
 }
 
-/// Checks the latest GitHub release on launch and installs it on Android
-/// (APK) or Windows (Inno Setup installer). Web is updated by the server.
+/// Checks the latest GitHub release on launch and installs it on Windows.
+/// Android updates are delivered through Google Play; web is updated by the server.
 class UpdateService {
   static const _latestReleaseUrl =
       'https://api.github.com/repos/carigcsu0-collab/techserve/releases/latest';
 
+  static bool get supportsManualUpdates => !kIsWeb && Platform.isWindows;
+
   static Future<AppUpdate?> findUpdate() async {
-    if (kIsWeb || !(Platform.isAndroid || Platform.isWindows)) return null;
+    if (!supportsManualUpdates) return null;
     try {
       final info = await PackageInfo.fromPlatform();
       final dio = Dio(BaseOptions(
@@ -48,9 +50,7 @@ class UpdateService {
           .cast<Map<String, dynamic>>();
       for (final asset in assets) {
         final name = asset['name'] as String;
-        final matches = Platform.isAndroid
-            ? name.endsWith('.apk')
-            : name.endsWith('.exe') && name.contains('setup');
+        final matches = name.endsWith('.exe') && name.contains('setup');
         if (matches) {
           return AppUpdate(
             currentVersion: info.version,
