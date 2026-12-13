@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/theme_provider.dart';
 import '../services/update_service.dart';
+import '../widgets/activity_page.dart';
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -30,6 +31,7 @@ class SettingsScreen extends ConsumerWidget {
               onChanged: (value) {
                 if (value != null) {
                   ref.read(themeModeProvider.notifier).select(value);
+                  trackActivity(ref, 'Changed appearance to ${value.name}');
                 }
               },
               child: Column(

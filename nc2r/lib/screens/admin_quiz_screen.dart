@@ -151,6 +151,7 @@ class _AdminQuizScreenState extends ConsumerState<AdminQuizScreen> {
               tooltip: 'View submissions',
               onPressed: () => Navigator.of(context).push(
                 SlidePageRoute(
+                  activityName: 'Quiz submissions for lesson #${widget.lesson.id}',
                   builder: (_) => AdminSubmissionsScreen(
                     lesson: widget.lesson,
                     quiz: quiz,

@@ -3,13 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/exam.dart';
 import '../providers/api_provider.dart';
-import '../providers/auth_provider.dart';
 import '../providers/lesson_provider.dart';
 import '../services/error_messages.dart';
-import '../widgets/app_page_route.dart';
 import '../widgets/motion.dart';
 import '../widgets/question_page.dart';
-import 'certificate_screen.dart';
 
 /// Pre-test or post-test for a qualification. Questions arrive already
 /// shuffled from the server.
@@ -64,9 +61,6 @@ class _ExamScreenState extends ConsumerState<ExamScreen> {
       ref.invalidate(qualificationDetailProvider(widget.qualificationId));
       ref.invalidate(qualificationsProvider);
       ref.read(lessonProvider.notifier).refresh();
-      if (result.certificateUrl != null) {
-        ref.read(authProvider.notifier).setCertificate(result.certificateUrl!);
-      }
       setState(() => _submitting = false);
       _showResult(result);
     } catch (e) {
@@ -80,9 +74,6 @@ class _ExamScreenState extends ConsumerState<ExamScreen> {
 
   void _showResult(ExamResult result) {
     final isPre = result.type == 'pre';
-    final earnedCertificate =
-        !isPre && result.passed && result.certificateUrl != null;
-
     showDialog(
       context: context,
       barrierDismissible: false,
@@ -115,10 +106,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen> {
               isPre
                   ? 'Your lessons are now unlocked. Good luck!'
                   : result.passed
-                  ? result.certificateUrl == null
-                        ? 'Congratulations — you completed the course! '
-                              'Your certificate will be available after syncing online.'
-                        : 'Congratulations — you completed the course!'
+                  ? 'Congratulations — you completed the course!'
                   : 'Review the lessons and try the post-test again.',
               textAlign: TextAlign.center,
             ),
@@ -128,19 +116,9 @@ class _ExamScreenState extends ConsumerState<ExamScreen> {
           FilledButton(
             onPressed: () {
               Navigator.of(dialogContext).pop();
-              if (earnedCertificate) {
-                Navigator.of(context).pushReplacement(
-                  FadePageRoute(
-                    builder: (_) => CertificateScreen(
-                      certificateUrl: result.certificateUrl!,
-                    ),
-                  ),
-                );
-              } else {
-                Navigator.of(context).pop();
-              }
+              Navigator.of(context).pop();
             },
-            child: Text(earnedCertificate ? 'View Certificate' : 'Done'),
+            child: const Text('Done'),
           ),
         ],
       ),

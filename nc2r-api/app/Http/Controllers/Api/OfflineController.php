@@ -8,7 +8,8 @@ use App\Models\Lesson;
 use App\Models\Qualification;
 use App\Models\Quiz;
 use App\Models\User;
-use App\Services\CertificateIssuer;
+use App\Models\UserActivityLog;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -81,13 +82,14 @@ class OfflineController extends Controller
     /**
      * Retrying an action after a lost response must not create another attempt.
      */
-    public function sync(Request $request, CertificateIssuer $certificates)
+    public function sync(Request $request)
     {
         $data = $request->validate([
             'action_id' => ['required', 'string', 'regex:/\A[a-f0-9]{32}\z/'],
             'type' => ['required', 'in:lesson,quiz,exam'],
             'target_id' => ['required', 'integer', 'min:1'],
             'learning_reset_version' => ['sometimes', 'integer', 'min:0'],
+            'occurred_at' => ['sometimes', 'date_format:Y-m-d\TH:i:s.u\Z,Y-m-d\TH:i:s.v\Z'],
             'answers' => ['required_if:type,quiz,exam', 'array'],
             'answers.*' => ['nullable', 'string'],
         ]);
@@ -99,7 +101,7 @@ class OfflineController extends Controller
         ], JSON_THROW_ON_ERROR));
         $user = $request->user();
 
-        $result = DB::transaction(function () use ($data, $hash, $user, $request, $certificates, $learningResetVersion) {
+        $result = DB::transaction(function () use ($data, $hash, $user, $request, $learningResetVersion) {
             $lockedUser = User::whereKey($user->id)->lockForUpdate()->firstOrFail();
             abort_unless(
                 $learningResetVersion === $lockedUser->learning_reset_version,
@@ -127,14 +129,19 @@ class OfflineController extends Controller
 
             $response = match ($data['type']) {
                 'lesson' => app(ExamController::class)->completeLesson(
-                    $request, Lesson::findOrFail($data['target_id']), $certificates
+                    $request, Lesson::findOrFail($data['target_id'])
                 ),
                 'quiz' => $this->submitQuiz($request, Quiz::findOrFail($data['target_id'])),
                 'exam' => app(ExamController::class)->submit(
-                    $request, Exam::findOrFail($data['target_id']), $certificates
+                    $request, Exam::findOrFail($data['target_id'])
                 ),
             };
             $payload = $response->getData(true);
+            UserActivityLog::record(
+                $lockedUser,
+                'Synced offline '.$data['type'].' #'.$data['target_id'],
+                isset($data['occurred_at']) ? Carbon::parse($data['occurred_at']) : null,
+            );
             DB::table('offline_actions')->where('id', $action->id)->update([
                 'response' => json_encode($payload, JSON_THROW_ON_ERROR),
                 'updated_at' => now(),
@@ -142,6 +149,10 @@ class OfflineController extends Controller
 
             return $payload;
         });
+
+        if (array_key_exists('certificate_url', $result)) {
+            $result['certificate_url'] = null;
+        }
 
         return response()->json(['result' => $result]);
     }
@@ -151,6 +162,6 @@ class OfflineController extends Controller
         $user = $request->user();
         abort_unless($user->isAdmin() || $quiz->lesson->isUnlockedFor($user), 403, 'This lesson is locked.');
 
-        return app(QuizController::class)->submit($request, $quiz, app(CertificateIssuer::class));
+        return app(QuizController::class)->submit($request, $quiz);
     }
 }

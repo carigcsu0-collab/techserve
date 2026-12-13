@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../widgets/activity_page.dart';
 
 import '../models/qualification.dart';
 import '../providers/api_provider.dart';
@@ -23,8 +24,9 @@ class _AdminQualificationsTabState
 
   void _showError(Object e) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(friendlyError(e))));
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(friendlyError(e))));
   }
 
   void _refresh() {
@@ -32,7 +34,11 @@ class _AdminQualificationsTabState
     ref.invalidate(qualificationsProvider);
   }
 
-  Future<void> _reorder(List<Qualification> list, int oldIndex, int newIndex) async {
+  Future<void> _reorder(
+    List<Qualification> list,
+    int oldIndex,
+    int newIndex,
+  ) async {
     final ids = list.map((q) => q.id).toList();
     if (newIndex > oldIndex) newIndex -= 1;
     ids.insert(newIndex, ids.removeAt(oldIndex));
@@ -56,7 +62,7 @@ class _AdminQualificationsTabState
         content: Text(
           q.lessonCount > 0
               ? '"${q.title}" has ${q.lessonCount} lesson(s). Move or delete '
-                  'them first. The server will refuse this delete.'
+                    'them first. The server will refuse this delete.'
               : '"${q.title}" will be permanently removed.',
         ),
         actions: [
@@ -170,8 +176,13 @@ class _AdminQualificationsTabState
                         tooltip: 'Pre-test & post-test',
                         onPressed: () => Navigator.of(context).push(
                           MaterialPageRoute(
-                            builder: (_) => AdminExamsScreen(
-                                qualificationId: q.id, title: q.title),
+                            builder: (_) => ActivityPage(
+                              name: 'Admin exams for qualification #${q.id}',
+                              child: AdminExamsScreen(
+                                qualificationId: q.id,
+                                title: q.title,
+                              ),
+                            ),
                           ),
                         ),
                       ),
@@ -203,10 +214,7 @@ class _QualificationInput {
   final String title;
   final String description;
 
-  const _QualificationInput({
-    required this.title,
-    required this.description,
-  });
+  const _QualificationInput({required this.title, required this.description});
 }
 
 class _QualificationDialog extends StatefulWidget {
@@ -227,8 +235,9 @@ class _QualificationDialogState extends State<_QualificationDialog> {
   void initState() {
     super.initState();
     _title = TextEditingController(text: widget.existing?.title ?? '');
-    _description =
-        TextEditingController(text: widget.existing?.description ?? '');
+    _description = TextEditingController(
+      text: widget.existing?.description ?? '',
+    );
   }
 
   @override
@@ -241,9 +250,9 @@ class _QualificationDialogState extends State<_QualificationDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: Text(widget.existing == null
-          ? 'New qualification'
-          : 'Edit qualification'),
+      title: Text(
+        widget.existing == null ? 'New qualification' : 'Edit qualification',
+      ),
       content: Form(
         key: _formKey,
         child: SingleChildScrollView(

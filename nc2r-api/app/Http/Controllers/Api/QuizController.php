@@ -8,7 +8,6 @@ use App\Models\Quiz;
 use App\Models\QuizSubmission;
 use App\Models\User;
 use App\Models\UserProgress;
-use App\Services\CertificateIssuer;
 use Illuminate\Http\Request;
 
 class QuizController extends Controller
@@ -54,7 +53,7 @@ class QuizController extends Controller
      *
      * Payload: { "answers": { "<question_id>": "<answer>", ... } }
      */
-    public function submit(Request $request, Quiz $quiz, CertificateIssuer $certificates)
+    public function submit(Request $request, Quiz $quiz)
     {
         $validated = $request->validate([
             'answers' => ['required', 'array'],
@@ -89,13 +88,6 @@ class QuizController extends Controller
 
         $courseCompleted = $this->hasCompletedCourse($user);
 
-        // When the qualification has a post-test, the certificate comes from passing it.
-        $hasPostTest = $quiz->lesson->qualification?->activeExam(\App\Models\Exam::TYPE_POST) !== null;
-
-        if ($courseCompleted && !$hasPostTest && $user->certificate_url === null) {
-            $certificates->issue($user, $quiz->lesson->qualification);
-        }
-
         $nextLesson = $quiz->lesson->next();
         $nextLessonUnlocked = $nextLesson !== null && $nextLesson->isUnlockedFor($user);
 
@@ -104,7 +96,7 @@ class QuizController extends Controller
             'passed' => $passed,
             'next_lesson_unlocked' => $nextLessonUnlocked,
             'course_completed' => $courseCompleted,
-            'certificate_url' => $user->certificate_url,
+            'certificate_url' => null,
         ]);
     }
 

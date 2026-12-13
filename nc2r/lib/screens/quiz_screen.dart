@@ -5,11 +5,9 @@ import '../models/lesson.dart';
 import '../models/quiz.dart';
 import '../models/quiz_result.dart';
 import '../providers/quiz_provider.dart';
-import '../widgets/app_page_route.dart';
 import '../widgets/motion.dart';
 import '../widgets/question_page.dart';
 import '../widgets/tap_scale.dart';
-import 'certificate_screen.dart';
 
 class QuizScreen extends ConsumerStatefulWidget {
   final Lesson lesson;
@@ -109,19 +107,9 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
           FilledButton(
             onPressed: () {
               Navigator.of(dialogContext).pop();
-              if (result.courseCompleted && result.certificateUrl != null) {
-                Navigator.of(context).pushReplacement(
-                  FadePageRoute(
-                    builder: (_) => CertificateScreen(
-                      certificateUrl: result.certificateUrl!,
-                    ),
-                  ),
-                );
-              } else {
-                Navigator.of(context).pop();
-              }
+              Navigator.of(context).pop();
             },
-            child: Text(result.courseCompleted ? 'View Certificate' : 'Done'),
+            child: const Text('Done'),
           ),
         ],
       ),

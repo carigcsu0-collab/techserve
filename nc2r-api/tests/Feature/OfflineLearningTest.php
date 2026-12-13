@@ -6,6 +6,7 @@ use App\Models\Qualification;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -73,6 +74,7 @@ class OfflineLearningTest extends TestCase
             'type' => 'quiz',
             'target_id' => $quiz->id,
             'answers' => [(string) $question->id => 'a'],
+            'occurred_at' => '2026-12-13T04:05:06.123Z',
         ];
 
         $first = $this->postJson('/api/offline/actions', $action)
@@ -81,6 +83,12 @@ class OfflineLearningTest extends TestCase
             ->assertOk()->assertJsonPath('result.passed', true);
         $this->assertSame($first->json(), $second->json());
         $this->assertDatabaseCount('quiz_submissions', 1);
+        $this->assertDatabaseCount('user_activity_logs', 1);
+        $this->assertDatabaseHas('user_activity_logs', [
+            'user_id' => $user->id,
+            'action' => 'Synced offline quiz #'.$quiz->id,
+            'source' => 'device',
+        ]);
         $this->assertDatabaseHas('user_progress', [
             'user_id' => $user->id,
             'lesson_id' => $lesson->id,
@@ -124,7 +132,7 @@ class OfflineLearningTest extends TestCase
         $this->assertDatabaseCount('offline_actions', 0);
     }
 
-    public function test_ordered_offline_attempts_unlock_and_issue_certificate(): void
+    public function test_ordered_offline_attempts_unlock_without_issuing_certificate(): void
     {
         Storage::fake('public');
         [$qualification, , $second, $quiz, $question] = $this->course();
@@ -155,6 +163,9 @@ class OfflineLearningTest extends TestCase
             ['action_id' => str_repeat('4', 32), 'type' => 'exam', 'target_id' => $post->id, 'answers' => [(string) $postQuestion->id => 'a']],
         ];
         $this->postJson('/api/offline/actions', $actions[3])->assertForbidden();
+        foreach ($actions as $index => $action) {
+            $actions[$index]['occurred_at'] = '2020-01-02T03:04:05.123Z';
+        }
         foreach ($actions as $action) {
             $this->postJson('/api/offline/actions', $action)->assertOk();
         }
@@ -163,6 +174,43 @@ class OfflineLearningTest extends TestCase
         $this->postJson('/api/offline/actions', $actions[3])->assertOk()
             ->assertJsonPath('result.passed', true);
         $this->assertDatabaseCount('exam_attempts', 2);
-        $this->assertNotNull($user->fresh()->certificate_url);
+        $logs = DB::table('user_activity_logs')->where('user_id', $user->id)->orderBy('id')->get();
+        $this->assertCount(4, $logs);
+        foreach ($actions as $index => $action) {
+            $this->assertSame("Synced offline {$action['type']} #{$action['target_id']}", $logs[$index]->action);
+            $this->assertSame('device', $logs[$index]->source);
+            $this->assertTrue(\Carbon\Carbon::parse($logs[$index]->occurred_at, 'UTC')
+                ->equalTo(\Carbon\Carbon::parse($action['occurred_at'])));
+            $this->assertTrue(\Carbon\Carbon::parse($logs[$index]->recorded_at, 'UTC')
+                ->greaterThan(\Carbon\Carbon::parse($action['occurred_at'])));
+        }
+        $this->assertNull($user->fresh()->certificate_url);
+    }
+
+    public function test_legacy_certificate_is_preserved_but_not_exposed_on_offline_retry(): void
+    {
+        Storage::fake('public');
+        [, , , $quiz, $question] = $this->course();
+        $user = User::factory()->create(['certificate_url' => 'https://example.test/old.pdf']);
+        $path = "certificates/certificate-{$user->id}.pdf";
+        Storage::disk('public')->put($path, 'old certificate');
+        Sanctum::actingAs($user);
+        $action = [
+            'action_id' => str_repeat('d', 32),
+            'type' => 'quiz',
+            'target_id' => $quiz->id,
+            'answers' => [(string) $question->id => 'a'],
+        ];
+        $this->postJson('/api/offline/actions', $action)->assertOk();
+        DB::table('offline_actions')->where('action_id', $action['action_id'])->update([
+            'response' => json_encode(['completed' => true, 'certificate_url' => 'https://example.test/old.pdf']),
+        ]);
+
+        $this->postJson('/api/offline/actions', $action)->assertOk()
+            ->assertJsonPath('result.completed', true)
+            ->assertJsonPath('result.certificate_url', null);
+        $this->getJson('/api/user')->assertOk()->assertJsonMissingPath('certificate_url');
+        Storage::disk('public')->assertExists($path);
+        $this->assertSame('https://example.test/old.pdf', $user->fresh()->certificate_url);
     }
 }

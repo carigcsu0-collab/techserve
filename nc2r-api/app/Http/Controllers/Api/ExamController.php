@@ -8,7 +8,6 @@ use App\Models\ExamQuestion;
 use App\Models\Lesson;
 use App\Models\Qualification;
 use App\Models\UserProgress;
-use App\Services\CertificateIssuer;
 use Illuminate\Http\Request;
 
 class ExamController extends Controller
@@ -55,7 +54,7 @@ class ExamController extends Controller
      * Payload: { "answers": { "<question_id>": "<answer>" } }. The score is
      * out of the number of items the exam is configured to deliver.
      */
-    public function submit(Request $request, Exam $exam, CertificateIssuer $certificates)
+    public function submit(Request $request, Exam $exam)
     {
         $validated = $request->validate([
             'answers' => ['required', 'array'],
@@ -89,25 +88,20 @@ class ExamController extends Controller
             'answers' => $validated['answers'],
         ]);
 
-        $certificateUrl = $user->certificate_url;
-        if ($exam->type === Exam::TYPE_POST && $passed) {
-            $certificateUrl = $certificates->issue($user, $qualification);
-        }
-
         return response()->json([
             'score' => $score,
             'correct' => $correct,
             'total' => $total,
             'passed' => $passed,
             'type' => $exam->type,
-            'certificate_url' => $certificateUrl,
+            'certificate_url' => null,
         ]);
     }
 
     /**
      * Mark a lesson as studied. Lessons no longer require a quiz.
      */
-    public function completeLesson(Request $request, Lesson $lesson, CertificateIssuer $certificates)
+    public function completeLesson(Request $request, Lesson $lesson)
     {
         $user = $request->user();
 
@@ -119,19 +113,9 @@ class ExamController extends Controller
             ['is_completed' => true]
         );
 
-        $qualification = $lesson->qualification;
-        $certificateUrl = $user->certificate_url;
-
-        // Without a post-test, finishing every lesson earns the certificate.
-        if ($qualification !== null
-            && $qualification->activeExam(Exam::TYPE_POST) === null
-            && $this->lessonsDone($qualification, $user)) {
-            $certificateUrl = $certificates->issue($user, $qualification);
-        }
-
         return response()->json([
             'completed' => true,
-            'certificate_url' => $certificateUrl,
+            'certificate_url' => null,
         ]);
     }
 

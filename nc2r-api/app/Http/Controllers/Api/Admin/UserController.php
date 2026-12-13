@@ -73,10 +73,17 @@ class UserController extends Controller
         ]);
     }
 
+    public function avatar(User $user)
+    {
+        abort_unless($user->avatar_path && Storage::disk('public')->exists($user->avatar_path), 404);
+
+        return Storage::disk('public')->response($user->avatar_path);
+    }
+
     public function updateRole(Request $request, User $user)
     {
         $validated = $request->validate([
-            'role' => ['required', 'in:admin,user'],
+            'role' => ['required', 'in:admin,user,viewer'],
         ]);
 
         $admin = $request->user();
@@ -105,7 +112,7 @@ class UserController extends Controller
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'email', 'max:255', 'unique:users,email'],
             'password' => ['required', 'string', 'min:8'],
-            'role' => ['required', 'in:admin,user'],
+            'role' => ['required', 'in:admin,user,viewer'],
         ]);
 
         $admin = $request->user();
@@ -136,7 +143,7 @@ class UserController extends Controller
             'name' => ['sometimes', 'required', 'string', 'max:255'],
             'email' => ['sometimes', 'required', 'email', 'max:255', 'unique:users,email,'.$user->id],
             'password' => ['sometimes', 'nullable', 'string', 'min:8'],
-            'role' => ['sometimes', 'required', 'in:admin,user'],
+            'role' => ['sometimes', 'required', 'in:admin,user,viewer'],
         ]);
 
         $admin = $request->user();
@@ -234,6 +241,7 @@ class UserController extends Controller
             'name' => $user->name,
             'email' => $user->email,
             'role' => $user->role,
+            'avatar_url' => $user->avatar_url,
             'email_verified' => $user->email_verified_at !== null,
             'created_at' => $user->created_at?->toISOString(),
         ];

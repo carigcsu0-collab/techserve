@@ -11,6 +11,7 @@ import 'package:video_player/video_player.dart';
 import '../models/lesson.dart';
 import '../providers/offline_download_provider.dart';
 import '../services/offline_media.dart';
+import 'activity_page.dart';
 import 'offline_download_status_tile.dart';
 
 /// Renders the lesson media: chewie video player or cached network image.
@@ -118,7 +119,7 @@ class _LessonMediaState extends ConsumerState<LessonMedia> {
           videoPlayerController: activeController,
           autoPlay: false,
           looping: false,
-          customControls: const _LessonVideoControls(),
+          customControls: _LessonVideoControls(lessonId: widget.lesson.id),
         );
       });
     } catch (e) {
@@ -152,6 +153,7 @@ class _LessonMediaState extends ConsumerState<LessonMedia> {
     setState(() => _removing = true);
     try {
       await _offlineMedia.remove(userId, lessonId, url);
+      trackActivity(ref, 'Removed video for lesson #$lessonId');
       if (!mounted || generation != _generation) return;
       setState(() => _downloaded = false);
       ScaffoldMessenger.of(
@@ -292,14 +294,17 @@ class _LessonMediaState extends ConsumerState<LessonMedia> {
   }
 }
 
-class _LessonVideoControls extends StatefulWidget {
-  const _LessonVideoControls();
+class _LessonVideoControls extends ConsumerStatefulWidget {
+  const _LessonVideoControls({required this.lessonId});
+
+  final int lessonId;
 
   @override
-  State<_LessonVideoControls> createState() => _LessonVideoControlsState();
+  ConsumerState<_LessonVideoControls> createState() =>
+      _LessonVideoControlsState();
 }
 
-class _LessonVideoControlsState extends State<_LessonVideoControls> {
+class _LessonVideoControlsState extends ConsumerState<_LessonVideoControls> {
   bool _rewinding = false;
 
   Future<void> _perform(Future<void> Function() action) async {
@@ -320,9 +325,12 @@ class _LessonVideoControlsState extends State<_LessonVideoControls> {
     if (_rewinding) return;
     setState(() => _rewinding = true);
     final target = video.value.position - const Duration(seconds: 10);
-    await _perform(
-      () => video.seekTo(target.isNegative ? Duration.zero : target),
-    );
+    await _perform(() async {
+      await video.seekTo(target.isNegative ? Duration.zero : target);
+      if (mounted) {
+        trackActivity(ref, 'Rewound video for lesson #${widget.lessonId}');
+      }
+    });
     if (mounted) setState(() => _rewinding = false);
   }
 
@@ -348,9 +356,19 @@ class _LessonVideoControlsState extends State<_LessonVideoControls> {
                     icon: Icon(
                       value.isPlaying ? Icons.pause : Icons.play_arrow,
                     ),
-                    onPressed: () => _perform(
-                      () => value.isPlaying ? video.pause() : video.play(),
-                    ),
+                    onPressed: () => _perform(() async {
+                      if (value.isPlaying) {
+                        await video.pause();
+                      } else {
+                        await video.play();
+                      }
+                      if (mounted) {
+                        trackActivity(
+                          ref,
+                          '${value.isPlaying ? 'Paused' : 'Played'} video for lesson #${widget.lessonId}',
+                        );
+                      }
+                    }),
                   ),
                   IconButton(
                     color: Colors.white,
@@ -366,16 +384,29 @@ class _LessonVideoControlsState extends State<_LessonVideoControls> {
                     icon: Icon(
                       value.volume == 0 ? Icons.volume_off : Icons.volume_up,
                     ),
-                    onPressed: () => _perform(
-                      () => video.setVolume(value.volume == 0 ? 1 : 0),
-                    ),
+                    onPressed: () => _perform(() async {
+                      await video.setVolume(value.volume == 0 ? 1 : 0);
+                      if (mounted) {
+                        trackActivity(
+                          ref,
+                          '${value.volume == 0 ? 'Unmuted' : 'Muted'} video for lesson #${widget.lessonId}',
+                        );
+                      }
+                    }),
                   ),
                   const Spacer(),
                   PopupMenuButton<double>(
                     tooltip: 'Playback speed',
                     initialValue: value.playbackSpeed,
-                    onSelected: (speed) =>
-                        _perform(() => video.setPlaybackSpeed(speed)),
+                    onSelected: (speed) => _perform(() async {
+                      await video.setPlaybackSpeed(speed);
+                      if (mounted) {
+                        trackActivity(
+                          ref,
+                          'Changed playback speed for lesson #${widget.lessonId}',
+                        );
+                      }
+                    }),
                     itemBuilder: (_) => [
                       for (final speed in chewie.playbackSpeeds)
                         PopupMenuItem(value: speed, child: Text('${speed}x')),
@@ -398,7 +429,14 @@ class _LessonVideoControlsState extends State<_LessonVideoControls> {
                           ? Icons.fullscreen_exit
                           : Icons.fullscreen,
                     ),
-                    onPressed: chewie.toggleFullScreen,
+                    onPressed: () {
+                      final entering = !chewie.isFullScreen;
+                      chewie.toggleFullScreen();
+                      trackActivity(
+                        ref,
+                        '${entering ? 'Entered' : 'Exited'} full screen for lesson #${widget.lessonId}',
+                      );
+                    },
                   ),
                 ],
               ),

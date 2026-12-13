@@ -22,6 +22,7 @@ class AppUser {
   });
 
   bool get isAdmin => role == 'admin';
+  bool get isViewer => role == 'viewer';
 
   factory AppUser.fromJson(Map<String, dynamic> json) {
     return AppUser(

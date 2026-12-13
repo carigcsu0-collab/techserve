@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Models\UserActivityLog;
 use App\Services\EmailOtpService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -82,6 +83,7 @@ class AuthController extends Controller
             ], 403);
         }
 
+        UserActivityLog::record($user, 'Signed in with password');
         $token = $user->createToken('flutter')->plainTextToken;
 
         return response()->json([
@@ -107,6 +109,7 @@ class AuthController extends Controller
 
         // Existing accounts that already have a password can sign in right away.
         if ($user->getRawOriginal('password') !== null) {
+            UserActivityLog::record($user, 'Signed in after email verification');
             return response()->json([
                 'token' => $user->createToken('flutter')->plainTextToken,
                 'user' => $user,
@@ -156,6 +159,7 @@ class AuthController extends Controller
             'password_setup_expires_at' => null,
         ])->save();
 
+        UserActivityLog::record($user, 'Signed in after setting password');
         return response()->json([
             'token' => $user->createToken('flutter')->plainTextToken,
             'user' => $user,

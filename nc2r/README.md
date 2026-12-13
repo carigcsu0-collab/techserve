@@ -1,5 +1,43 @@
 # nc2r
 
+## User activity and printing
+
+Administrators can open **Dashboard > Activity log** to see all users' recorded
+activity, load older entries, and print the complete report. Administrators can
+also assign the **Viewer** role to accounts that should only monitor users,
+profiles, and activity and print reports, without managing accounts or studying.
+The report includes the current profile name, email, role and avatar, the recorded name if it changed, the
+user's ID, action, occurrence time, and clock source. Dates are
+shown in the viewing or printing device's local time zone, with its UTC offset.
+Characters unavailable in the report font are printed as Unicode code points.
+
+The app records successful sign-ins, sign-outs, screen views, supported video
+controls, local download and appearance changes, and successful authenticated
+API changes. Passwords, answers, and request bodies are not included. Other
+individual taps, failed requests, and background device registration are not
+recorded. Existing admin audit entries are imported during the database
+migration; other activity before this feature cannot be reconstructed.
+
+Offline screen views and local actions are saved on the device and retried
+when the same account reconnects. Offline lesson, quiz, and exam actions appear
+after progress is synced. Device-recorded times are unverified and can be
+wrong if the device clock is wrong; the report also shows when the server
+received them. Older queued learning actions without a device time show the
+server sync time. Keep server and device clocks synchronized with a reliable
+time service. Deleting app data or uninstalling before synchronization can
+discard pending activity.
+
+Deploy the updated API and run its database migrations outside any SQLite
+transaction before distributing the rebuilt app. A role change takes effect
+on the server immediately; sign in again to update the app's navigation. An
+already downloaded offline course can remain accessible until reconnecting.
+Certificate generation and certificate links in the app are disabled for all
+roles. Existing certificate files are not deleted or revoked.
+
+Activity history has no automatic retention limit, and user names
+and IDs are retained even after an account is deleted. Restrict administrator
+access and protect printed reports and database backups accordingly.
+
 ## Android Firebase configuration
 
 For Firebase-enabled Android builds, register the Android application ID
@@ -55,7 +93,7 @@ cannot be updated in place; sync offline progress before uninstalling one.
 Sign in online, open a qualification, and use the download icon to save its
 lessons, media, quizzes and exams. Reopen the app on the same account to study
 offline. The app queues assessment results and progress and retries syncing
-while open; certificates are issued by the server after synchronization.
+while open.
 Course and individual video downloads continue when you navigate away or
 minimize the Android app. Their per-file progress appears in the app and, if
 notification permission is granted, in an Android notification. Only one

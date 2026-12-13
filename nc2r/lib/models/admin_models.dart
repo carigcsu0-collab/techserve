@@ -53,11 +53,79 @@ class AuditEntry {
     return AuditEntry(
       id: json['id'] as int,
       action: json['action'] as String,
-      description: (json['summary'] as String?) ?? (json['description'] as String?) ?? '',
+      description:
+          (json['summary'] as String?) ??
+          (json['description'] as String?) ??
+          '',
       adminName: admin?['name'] as String?,
       createdAt: DateTime.tryParse((json['created_at'] as String?) ?? ''),
     );
   }
+}
+
+class UserActivityEntry {
+  const UserActivityEntry({
+    required this.id,
+    required this.actorId,
+    required this.userName,
+    required this.action,
+    required this.source,
+    required this.occurredAt,
+    required this.recordedAt,
+    this.profile,
+  });
+
+  final int id;
+  final int actorId;
+  final String userName;
+  final String action;
+  final String source;
+  final DateTime occurredAt;
+  final DateTime recordedAt;
+  final ActivityProfile? profile;
+
+  factory UserActivityEntry.fromJson(Map<String, dynamic> json) =>
+      UserActivityEntry(
+        id: json['id'] as int,
+        actorId: json['actor_id'] as int,
+        userName: json['user_name'] as String,
+        action: json['action'] as String,
+        source: json['source'] as String,
+        occurredAt: DateTime.parse(json['occurred_at'] as String),
+        recordedAt: DateTime.parse(json['recorded_at'] as String),
+        profile: json['profile'] == null
+            ? null
+            : ActivityProfile.fromJson(json['profile'] as Map<String, dynamic>),
+      );
+}
+
+String roleLabel(String role) => switch (role) {
+  'admin' => 'Admin',
+  'viewer' => 'Viewer',
+  'user' => 'Learner',
+  _ => role,
+};
+
+class ActivityProfile {
+  const ActivityProfile({
+    required this.name,
+    required this.email,
+    required this.role,
+    this.avatarUrl,
+  });
+
+  final String name;
+  final String email;
+  final String role;
+  final String? avatarUrl;
+
+  factory ActivityProfile.fromJson(Map<String, dynamic> json) =>
+      ActivityProfile(
+        name: json['name'] as String,
+        email: json['email'] as String,
+        role: json['role'] as String,
+        avatarUrl: json['avatar_url'] as String?,
+      );
 }
 
 class ManagedUser {
@@ -67,6 +135,7 @@ class ManagedUser {
   final String role;
   final bool emailVerified;
   final DateTime? createdAt;
+  final String? avatarUrl;
 
   const ManagedUser({
     required this.id,
@@ -75,6 +144,7 @@ class ManagedUser {
     required this.role,
     required this.emailVerified,
     this.createdAt,
+    this.avatarUrl,
   });
 
   bool get isAdmin => role == 'admin';
@@ -87,17 +157,19 @@ class ManagedUser {
       role: (json['role'] as String?) ?? 'user',
       emailVerified: (json['email_verified'] as bool?) ?? false,
       createdAt: DateTime.tryParse((json['created_at'] as String?) ?? ''),
+      avatarUrl: json['avatar_url'] as String?,
     );
   }
 
   ManagedUser copyWith({String? role}) => ManagedUser(
-        id: id,
-        name: name,
-        email: email,
-        role: role ?? this.role,
-        emailVerified: emailVerified,
-        createdAt: createdAt,
-      );
+    id: id,
+    name: name,
+    email: email,
+    role: role ?? this.role,
+    emailVerified: emailVerified,
+    createdAt: createdAt,
+    avatarUrl: avatarUrl,
+  );
 }
 
 class UserDetail {

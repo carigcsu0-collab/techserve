@@ -133,7 +133,7 @@ class GatedProgressionTest extends TestCase
             ->assertJson(['score' => 67, 'passed' => false]);
     }
 
-    public function test_completing_all_lessons_issues_certificate(): void
+    public function test_completing_all_lessons_does_not_issue_certificate(): void
     {
         Storage::fake('public');
         [$lessonOne, $lessonTwo, $quizOne, $quizTwo] = $this->seedCourse();
@@ -148,19 +148,16 @@ class GatedProgressionTest extends TestCase
             ->assertOk()
             ->assertJson(['passed' => true, 'course_completed' => false, 'certificate_url' => null]);
 
-        // Final lesson passed — certificate generated
+        // Final lesson passed without issuing a certificate.
         $response = $this->postJson("/api/quizzes/{$quizTwo->id}/submit", ['answers' => $allCorrect($quizTwo)])
             ->assertOk()
             ->assertJson(['passed' => true, 'course_completed' => true]);
 
-        $certificateUrl = $response->json('certificate_url');
-        $this->assertNotNull($certificateUrl);
-        $this->assertStringContainsString("certificates/certificate-{$user->id}.pdf", $certificateUrl);
-
-        $this->assertTrue(Storage::disk('public')->exists("certificates/certificate-{$user->id}.pdf"));
-        $this->assertSame($certificateUrl, $user->fresh()->certificate_url);
-        $this->assertDatabaseHas('app_notifications', ['user_id' => $user->id, 'kind' => 'certificate']);
-        $this->assertDatabaseHas('app_notifications', ['user_id' => $admin->id, 'kind' => 'certificate']);
+        $this->assertNull($response->json('certificate_url'));
+        Storage::disk('public')->assertMissing("certificates/certificate-{$user->id}.pdf");
+        $this->assertNull($user->fresh()->certificate_url);
+        $this->assertDatabaseMissing('app_notifications', ['user_id' => $user->id, 'kind' => 'certificate']);
+        $this->assertDatabaseMissing('app_notifications', ['user_id' => $admin->id, 'kind' => 'certificate']);
     }
 
     public function test_certificate_template_contains_the_supplied_logo_and_completion_details(): void

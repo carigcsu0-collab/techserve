@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../widgets/activity_page.dart';
 
 import 'admin_dashboard_tab.dart';
 import 'admin_lessons_tab.dart';
@@ -7,15 +10,48 @@ import 'admin_users_tab.dart';
 
 /// Admin home: Dashboard, Lessons, Qualifications and Users, switched with a
 /// bottom navigation bar. Each tab keeps its state while another is shown.
-class AdminShell extends StatefulWidget {
+class AdminShell extends ConsumerStatefulWidget {
   const AdminShell({super.key});
 
   @override
-  State<AdminShell> createState() => _AdminShellState();
+  ConsumerState<AdminShell> createState() => _AdminShellState();
 }
 
-class _AdminShellState extends State<AdminShell> {
+class _AdminShellState extends ConsumerState<AdminShell> with RouteAware {
   int _index = 0;
+  PageRoute<dynamic>? _route;
+  static const _tabs = [
+    'Admin Dashboard',
+    'Admin Lessons',
+    'Admin Qualifications',
+    'Admin Users',
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    trackActivity(ref, _tabs[_index], screen: true);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (route is PageRoute<dynamic> && route != _route) {
+      if (_route != null) activityRouteObserver.unsubscribe(this);
+      _route = route;
+      activityRouteObserver.subscribe(this, route);
+    }
+  }
+
+  @override
+  void didPopNext() => trackActivity(ref, _tabs[_index], screen: true);
+
+  @override
+  void dispose() {
+    activityRouteObserver.unsubscribe(this);
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -31,7 +67,10 @@ class _AdminShellState extends State<AdminShell> {
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _index,
-        onDestinationSelected: (i) => setState(() => _index = i),
+        onDestinationSelected: (i) {
+          if (i != _index) trackActivity(ref, _tabs[i], screen: true);
+          setState(() => _index = i);
+        },
         destinations: const [
           NavigationDestination(
             icon: Icon(Icons.dashboard_outlined),

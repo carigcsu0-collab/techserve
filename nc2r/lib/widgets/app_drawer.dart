@@ -19,9 +19,11 @@ class AppDrawer extends ConsumerWidget {
     final user = ref.watch(authProvider).value;
     final theme = Theme.of(context);
 
-    void open(Widget Function(BuildContext) builder) {
+    void open(String name, Widget Function(BuildContext) builder) {
       Navigator.of(context).pop();
-      Navigator.of(context).push(SlidePageRoute(builder: builder));
+      Navigator.of(
+        context,
+      ).push(SlidePageRoute(builder: builder, activityName: name));
     }
 
     return Drawer(
@@ -49,33 +51,34 @@ class AppDrawer extends ConsumerWidget {
             ListTile(
               leading: const Icon(Icons.person_outline),
               title: const Text('Profile'),
-              onTap: () => open((_) => const ProfileScreen()),
+              onTap: () => open('Profile', (_) => const ProfileScreen()),
             ),
             ListTile(
               leading: const Icon(Icons.insights_outlined),
               title: const Text('My progress'),
-              onTap: () => open((_) => const ProgressScreen()),
+              onTap: () => open('My progress', (_) => const ProgressScreen()),
             ),
             ListTile(
               leading: const Icon(Icons.settings_outlined),
               title: const Text('Settings'),
-              onTap: () => open((_) => const SettingsScreen()),
+              onTap: () => open('Settings', (_) => const SettingsScreen()),
             ),
             if (AppLinks.storeUrl.isNotEmpty)
               ListTile(
                 leading: const Icon(Icons.star_outline),
                 title: const Text('Rate & share'),
-                onTap: () => open((_) => const RateShareScreen()),
+                onTap: () =>
+                    open('Rate and share', (_) => const RateShareScreen()),
               ),
             ListTile(
               leading: const Icon(Icons.help_outline),
               title: const Text('Help & support'),
-              onTap: () => open((_) => const HelpScreen()),
+              onTap: () => open('Help and support', (_) => const HelpScreen()),
             ),
             ListTile(
               leading: const Icon(Icons.info_outline),
               title: const Text('About'),
-              onTap: () => open((_) => const AboutScreen()),
+              onTap: () => open('About', (_) => const AboutScreen()),
             ),
           ],
         ),

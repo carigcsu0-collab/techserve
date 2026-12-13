@@ -25,6 +25,20 @@ class AuthNotifier extends AsyncNotifier<AppUser?> {
   Future<AppUser?> build() async {
     ref.listen(refreshTickProvider, (_, _) {
       unawaited(
+        ref.read(apiServiceProvider).syncActivity().catchError((
+          Object error,
+          StackTrace stack,
+        ) {
+          FlutterError.reportError(
+            FlutterErrorDetails(
+              exception: error,
+              stack: stack,
+              library: 'activity synchronization',
+            ),
+          );
+        }),
+      );
+      unawaited(
         recordActivity().catchError((Object error, StackTrace stack) {
           FlutterError.reportError(
             FlutterErrorDetails(
@@ -61,7 +75,8 @@ class AuthNotifier extends AsyncNotifier<AppUser?> {
       if (_offlineEnabled &&
           error.isConnectionFailure &&
           session != null &&
-          !session.user.isAdmin) {
+          !session.user.isAdmin &&
+          !session.user.isViewer) {
         await _saveActivity(session.user);
         return session.user;
       }
@@ -76,7 +91,7 @@ class AuthNotifier extends AsyncNotifier<AppUser?> {
   Future<void> _saveActivity(AppUser user) async {
     ref.read(apiServiceProvider).setCurrentUser(user.id);
     if (!_offlineEnabled) return;
-    if (user.isAdmin) {
+    if (user.isAdmin || user.isViewer) {
       await _sessionStore.clear();
       _lastActive = null;
       return;
@@ -93,7 +108,9 @@ class AuthNotifier extends AsyncNotifier<AppUser?> {
   /// Returns false if the learner's three-day inactivity limit has expired.
   Future<bool> recordActivity() async {
     final user = state.value;
-    if (!_offlineEnabled || user == null || user.isAdmin) return true;
+    if (!_offlineEnabled || user == null || user.isAdmin || user.isViewer) {
+      return true;
+    }
     final lastActive = _lastActive;
     final now = DateTime.now().toUtc();
     if (lastActive == null ||
@@ -212,23 +229,20 @@ class AuthNotifier extends AsyncNotifier<AppUser?> {
   }
 
   Future<void> logout() async {
+    final api = ref.read(apiServiceProvider);
     try {
-      await ref.read(apiServiceProvider).logout();
+      await api.logout();
+    } on ApiException catch (error) {
+      if (error.isConnectionFailure) {
+        await api.recordActivity('Signed out locally while offline');
+      }
+      rethrow;
     } finally {
-      ref.read(apiServiceProvider).setToken(null);
+      api.setToken(null);
       await ref.read(tokenStorageProvider).clear();
       if (_offlineEnabled) await _sessionStore.clear();
       _lastActive = null;
       state = const AsyncValue.data(null);
-    }
-  }
-
-  /// Called when the course is completed so the certificate link is
-  /// immediately available on the user without a re-login.
-  void setCertificate(String certificateUrl) {
-    final user = state.value;
-    if (user != null) {
-      state = AsyncValue.data(user.copyWith(certificateUrl: certificateUrl));
     }
   }
 

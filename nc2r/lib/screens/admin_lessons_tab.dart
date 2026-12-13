@@ -115,6 +115,7 @@ class _AdminLessonsTabState extends ConsumerState<AdminLessonsTab> {
           final highest = all.fold<int>(0, (m, l) => l.orderIndex > m ? l.orderIndex : m);
           Navigator.of(context).push(
             SlidePageRoute(
+              activityName: 'Create lesson',
               builder: (_) => AdminLessonFormScreen(
                 nextOrderIndex: highest + 1,
                 qualificationId: _filter > 0 ? _filter : null,
@@ -222,13 +223,13 @@ class _AdminLessonsTabState extends ConsumerState<AdminLessonsTab> {
 
   void _openForm(Lesson lesson) {
     Navigator.of(context).push(
-      SlidePageRoute(builder: (_) => AdminLessonFormScreen(lesson: lesson)),
+      SlidePageRoute(activityName: 'Edit lesson #${lesson.id}', builder: (_) => AdminLessonFormScreen(lesson: lesson)),
     );
   }
 
   void _openQuiz(Lesson lesson) {
     Navigator.of(context).push(
-      SlidePageRoute(builder: (_) => AdminQuizScreen(lesson: lesson)),
+      SlidePageRoute(activityName: 'Edit quiz for lesson #${lesson.id}', builder: (_) => AdminQuizScreen(lesson: lesson)),
     );
   }
 }

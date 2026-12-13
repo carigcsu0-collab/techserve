@@ -84,11 +84,6 @@ class _QualificationDetailScreenState
       final api = ref.read(apiServiceProvider);
       final synced = await api.syncOfflineActions();
       if (!mounted) return;
-      if (api.latestSyncedCertificate != null) {
-        ref
-            .read(authProvider.notifier)
-            .setCertificate(api.latestSyncedCertificate!);
-      }
       ref.invalidate(offlineCourseStatusProvider(widget.qualificationId));
       ref.invalidate(qualificationDetailProvider(widget.qualificationId));
       ref.invalidate(qualificationsProvider);
@@ -329,6 +324,7 @@ class _QualificationDetailScreenState
                     }
                     await Navigator.of(context).push(
                       SlidePageRoute(
+                        activityName: 'Lesson #${lesson.id}',
                         builder: (_) => LessonDetailScreen(lesson: lesson),
                       ),
                     );
@@ -383,6 +379,7 @@ class _QualificationDetailScreenState
   ) async {
     await Navigator.of(context).push(
       SlidePageRoute(
+        activityName: 'Exam for qualification #${widget.qualificationId}',
         builder: (_) =>
             ExamScreen(qualificationId: widget.qualificationId, type: type),
       ),

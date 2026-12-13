@@ -70,10 +70,12 @@ class PushRegistration extends ConsumerStatefulWidget {
     super.key,
     required this.userId,
     required this.child,
+    this.enablePush = true,
   });
 
   final int userId;
   final Widget child;
+  final bool enablePush;
 
   @override
   ConsumerState<PushRegistration> createState() => _PushRegistrationState();
@@ -86,7 +88,7 @@ class _PushRegistrationState extends ConsumerState<PushRegistration>
   bool _registering = false;
 
   bool get _isAndroid =>
-      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+      widget.enablePush && !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
   @override
   void initState() {
@@ -199,5 +201,42 @@ class _PushRegistrationState extends ConsumerState<PushRegistration>
   }
 
   @override
-  Widget build(BuildContext context) => widget.child;
+  Widget build(BuildContext context) => ValueListenableBuilder<String?>(
+    valueListenable: ref.read(apiServiceProvider).activitySyncError,
+    builder: (context, error, child) => Column(
+      children: [
+        if (error != null)
+          Material(
+            color: Theme.of(context).colorScheme.errorContainer,
+            child: SafeArea(
+              bottom: false,
+              child: ListTile(
+                title: Text(error),
+                trailing: TextButton(
+                  onPressed: () {
+                    unawaited(
+                      ref.read(apiServiceProvider).syncActivity().catchError((
+                        Object failure,
+                        StackTrace stack,
+                      ) {
+                        FlutterError.reportError(
+                          FlutterErrorDetails(
+                            exception: failure,
+                            stack: stack,
+                            library: 'activity synchronization',
+                          ),
+                        );
+                      }),
+                    );
+                  },
+                  child: const Text('Retry'),
+                ),
+              ),
+            ),
+          ),
+        Expanded(child: child!),
+      ],
+    ),
+    child: widget.child,
+  );
 }

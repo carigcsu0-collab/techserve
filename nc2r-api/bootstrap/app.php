@@ -14,6 +14,9 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->alias([
             'admin' => \App\Http\Middleware\EnsureAdmin::class,
+            'activity' => \App\Http\Middleware\RecordUserActivity::class,
+            'monitor' => \App\Http\Middleware\EnsureMonitor::class,
+            'viewer.scope' => \App\Http\Middleware\RestrictViewer::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

@@ -16,6 +16,7 @@ import '../models/question.dart';
 import '../models/quiz.dart';
 import '../models/quiz_result.dart';
 import '../models/quiz_submission.dart';
+import 'activity_queue.dart';
 import 'offline_course_store.dart';
 import 'offline_media.dart';
 
@@ -56,11 +57,13 @@ class ApiService {
   final Dio _dio;
   final OfflineCourseStore _offlineCourses;
   final OfflineMediaStore _offlineMedia;
+  final ActivityQueue _activityQueue;
   int? _cacheUserId;
   Future<bool>? _syncing;
   bool _removingCourse = false;
-  String? latestSyncedCertificate;
   final ValueNotifier<String?> offlineSyncError = ValueNotifier(null);
+  final ValueNotifier<String?> activitySyncError = ValueNotifier(null);
+  Future<void>? _syncingActivity;
 
   ApiService({
     Dio? dio,
@@ -77,14 +80,15 @@ class ApiService {
              ),
            ),
        _offlineCourses = offlineCourses ?? OfflineCourseStore(baseUrl),
-       _offlineMedia = offlineMedia ?? OfflineMediaStore();
+       _offlineMedia = offlineMedia ?? OfflineMediaStore(),
+       _activityQueue = ActivityQueue(baseUrl);
 
   void setToken(String? token) {
     if (token == null) {
       _dio.options.headers.remove('Authorization');
       _cacheUserId = null;
-      latestSyncedCertificate = null;
       offlineSyncError.value = null;
+      activitySyncError.value = null;
     } else {
       _dio.options.headers['Authorization'] = 'Bearer $token';
     }
@@ -92,10 +96,68 @@ class ApiService {
 
   void setCurrentUser(int id) {
     if (_cacheUserId != id) {
-      latestSyncedCertificate = null;
       offlineSyncError.value = null;
     }
     _cacheUserId = id;
+  }
+
+  Future<void> recordActivity(String description, {bool screen = false}) async {
+    final userId = _cacheUserId;
+    if (userId == null) return;
+    try {
+      await _activityQueue.add(
+        userId,
+        screen ? 'screen' : 'action',
+        description,
+      );
+    } catch (error) {
+      activitySyncError.value = 'Could not save activity on this device.';
+      rethrow;
+    }
+    if (_cacheUserId == userId) await syncActivity();
+  }
+
+  Future<void> syncActivity() {
+    final existing = _syncingActivity;
+    if (existing != null) return existing;
+    final userId = _cacheUserId;
+    final future = _syncActivity().catchError((Object error, StackTrace stack) {
+      if (_cacheUserId == userId && activitySyncError.value == null) {
+        activitySyncError.value = 'Activity could not be synchronized.';
+      }
+      Error.throwWithStackTrace(error, stack);
+    });
+    _syncingActivity = future;
+    return future.whenComplete(() {
+      if (identical(_syncingActivity, future)) _syncingActivity = null;
+    });
+  }
+
+  Future<void> _syncActivity() async {
+    final userId = _cacheUserId;
+    if (userId == null) return;
+    while (_cacheUserId == userId) {
+      final events = await _activityQueue.pending(userId);
+      if (_cacheUserId != userId) return;
+      if (events.isEmpty) {
+        activitySyncError.value = null;
+        return;
+      }
+      try {
+        await _post('/activity/screens', {'events': events});
+      } on ApiException catch (error) {
+        if (_cacheUserId != userId) return;
+        activitySyncError.value = error.isConnectionFailure
+            ? 'Activity is saved on this device and will sync when online.'
+            : 'Activity could not sync: ${error.message}';
+        if (error.isConnectionFailure) return;
+        rethrow;
+      }
+      await _activityQueue.acknowledge(
+        userId,
+        events.map((event) => event['id'] as String).toSet(),
+      );
+    }
   }
 
   int? get _offlineUserId =>
@@ -189,6 +251,7 @@ class ApiService {
       throw StateError('The signed-in user changed.');
     }
     await _offlineCourses.save(userId, id, package, expectedRevision: revision);
+    await recordActivity('Downloaded offline course #$id');
   }
 
   Future<void> removeOfflineCourse(
@@ -221,6 +284,7 @@ class ApiService {
         },
       );
       offlineSyncError.value = null;
+      await recordActivity('Removed offline course #$id');
     } finally {
       _removingCourse = false;
     }
@@ -296,8 +360,6 @@ class ApiService {
           if (_offlineUserId != userId) {
             throw StateError('The signed-in user changed.');
           }
-          final certificate = result['certificate_url'];
-          if (certificate is String) latestSyncedCertificate = certificate;
           await _offlineCourses.acknowledge(
             userId,
             courseId,
@@ -418,7 +480,11 @@ class ApiService {
     await _post('/notification-diagnostics', {'stage': stage, 'code': code});
   }
 
-  Future<int> sendAnnouncement(String title, String body, String audience) async {
+  Future<int> sendAnnouncement(
+    String title,
+    String body,
+    String audience,
+  ) async {
     final data = await _post('/admin/announcements', {
       'title': title,
       'body': body,
@@ -594,8 +660,7 @@ class ApiService {
     return ExamResult.fromJson(data);
   }
 
-  /// Returns the certificate URL if finishing this lesson earned one.
-  Future<String?> completeLesson(int lessonId) async {
+  Future<void> completeLesson(int lessonId) async {
     final userId = _offlineUserId;
     if (userId != null) {
       final course = await _courseFor(
@@ -612,11 +677,10 @@ class ApiService {
           _courseId(course),
           lessonId,
         );
-        return null;
+        return;
       }
     }
-    final data = await _post('/lessons/$lessonId/complete', {});
-    return data['certificate_url'] as String?;
+    await _post('/lessons/$lessonId/complete', {});
   }
 
   // ---- Admin: pre-test / post-test ----
@@ -914,13 +978,63 @@ class ApiService {
         .toList();
   }
 
-  Future<List<ManagedUser>> fetchUsers({String query = ''}) async {
+  Future<({List<UserActivityEntry> logs, int? nextBefore})> fetchUserActivity({
+    int? before,
+  }) async {
     final data = await _get(
-      '/admin/users${query.isEmpty ? '' : '?q=${Uri.encodeQueryComponent(query)}'}',
+      '/admin/activity-logs${before == null ? '' : '?before=$before'}',
     );
-    return (data['users'] as List<dynamic>)
-        .map((u) => ManagedUser.fromJson(u as Map<String, dynamic>))
-        .toList();
+    return (
+      logs: (data['logs'] as List<dynamic>)
+          .map(
+            (item) => UserActivityEntry.fromJson(item as Map<String, dynamic>),
+          )
+          .toList(),
+      nextBefore: data['next_before'] as int?,
+    );
+  }
+
+  Future<Uint8List> fetchUserAvatar(int userId) async {
+    try {
+      final response = await _dio.get<List<int>>(
+        '/admin/users/$userId/avatar',
+        options: Options(responseType: ResponseType.bytes),
+      );
+      final bytes = response.data;
+      if (bytes == null || bytes.isEmpty) {
+        throw const ApiException('The user avatar is empty.');
+      }
+      return Uint8List.fromList(bytes);
+    } on DioException catch (error) {
+      throw ApiException(
+        'Could not load a user avatar: ${_message(error)}',
+        statusCode: error.response?.statusCode,
+        isConnectionFailure: _isConnectionFailure(error),
+      );
+    }
+  }
+
+  Future<List<ManagedUser>> fetchUsers({String query = ''}) async {
+    final users = <ManagedUser>[];
+    var page = 1;
+    while (true) {
+      final data = await _get(
+        '/admin/users?page=$page${query.isEmpty ? '' : '&q=${Uri.encodeQueryComponent(query)}'}',
+      );
+      users.addAll(
+        (data['users'] as List<dynamic>).map(
+          (u) => ManagedUser.fromJson(u as Map<String, dynamic>),
+        ),
+      );
+      final nextPage = data['next_page'] as int?;
+      if (nextPage == null) return users;
+      if (nextPage <= page) {
+        throw const ApiException(
+          'Invalid user-list pagination from the server.',
+        );
+      }
+      page = nextPage;
+    }
   }
 
   Future<UserDetail> fetchUserDetail(int id) async {

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/app_notification.dart';
 import '../providers/api_provider.dart';
 import '../services/error_messages.dart';
+import '../widgets/activity_page.dart';
 
 class NotificationsButton extends StatelessWidget {
   const NotificationsButton({super.key, this.isAdmin = false});
@@ -15,7 +16,10 @@ class NotificationsButton extends StatelessWidget {
     tooltip: 'Notifications',
     icon: const Icon(Icons.notifications_outlined),
     onPressed: () => Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => NotificationsScreen(isAdmin: isAdmin)),
+      MaterialPageRoute(
+        builder: (_) =>
+            ActivityPage(name: 'Notifications', child: NotificationsScreen(isAdmin: isAdmin)),
+      ),
     ),
   );
 }
@@ -92,7 +96,10 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
             tooltip: 'New announcement',
             icon: const Icon(Icons.campaign_outlined),
             onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const _AnnouncementScreen()),
+              MaterialPageRoute(
+                builder: (_) =>
+                    const ActivityPage(name: 'New announcement', child: _AnnouncementScreen()),
+              ),
             ),
           ),
       ],

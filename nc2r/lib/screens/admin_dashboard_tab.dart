@@ -6,6 +6,8 @@ import '../providers/api_provider.dart';
 import '../providers/auth_provider.dart';
 import '../providers/refresh_provider.dart';
 import '../services/error_messages.dart';
+import '../widgets/activity_page.dart';
+import 'admin_activity_screen.dart';
 import 'notifications_screen.dart';
 
 /// Dashboard tab of the admin shell: headline numbers and recent activity.
@@ -60,7 +62,10 @@ class _AdminDashboardTabState extends ConsumerState<AdminDashboardTab> {
             icon: const Icon(Icons.history),
             tooltip: 'Activity log',
             onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const AdminActivityScreen()),
+              MaterialPageRoute(
+                builder: (_) =>
+                    const ActivityPage(name: 'User activity', child: AdminActivityScreen()),
+              ),
             ),
           ),
           IconButton(
@@ -73,56 +78,64 @@ class _AdminDashboardTabState extends ConsumerState<AdminDashboardTab> {
       body: _loading && _stats == null
           ? const Center(child: CircularProgressIndicator())
           : _error != null && _stats == null
-              ? Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(_error!, textAlign: TextAlign.center),
-                      const SizedBox(height: 12),
-                      FilledButton.tonal(
-                        onPressed: _load,
-                        child: const Text('Retry'),
-                      ),
-                    ],
+          ? Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(_error!, textAlign: TextAlign.center),
+                  const SizedBox(height: 12),
+                  FilledButton.tonal(
+                    onPressed: _load,
+                    child: const Text('Retry'),
                   ),
-                )
-              : RefreshIndicator(
-                  onRefresh: _load,
-                  child: ListView(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    padding: const EdgeInsets.all(16),
+                ],
+              ),
+            )
+          : RefreshIndicator(
+              onRefresh: _load,
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.all(16),
+                children: [
+                  Text(
+                    'Overview',
+                    style: theme.textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  _statGrid(_stats!),
+                  const SizedBox(height: 24),
+                  Row(
                     children: [
-                      Text('Overview',
-                          style: theme.textTheme.titleLarge
-                              ?.copyWith(fontWeight: FontWeight.w700)),
-                      const SizedBox(height: 12),
-                      _statGrid(_stats!),
-                      const SizedBox(height: 24),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text('Recent activity',
-                                style: theme.textTheme.titleMedium),
-                          ),
-                          TextButton(
-                            onPressed: () => Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) => const AdminActivityScreen(),
-                              ),
-                            ),
-                            child: const Text('See all'),
-                          ),
-                        ],
-                      ),
-                      if (_recent.isEmpty)
-                        const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 16),
-                          child: Text('No admin activity yet.'),
+                      Expanded(
+                        child: Text(
+                          'Recent admin activity',
+                          style: theme.textTheme.titleMedium,
                         ),
-                      for (final entry in _recent) _ActivityTile(entry: entry),
+                      ),
+                      TextButton(
+                        onPressed: () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => const ActivityPage(
+                              name: 'User activity',
+                              child: AdminActivityScreen(),
+                            ),
+                          ),
+                        ),
+                        child: const Text('See all'),
+                      ),
                     ],
                   ),
-                ),
+                  if (_recent.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 16),
+                      child: Text('No admin activity yet.'),
+                    ),
+                  for (final entry in _recent) _ActivityTile(entry: entry),
+                ],
+              ),
+            ),
     );
   }
 
@@ -130,13 +143,20 @@ class _AdminDashboardTabState extends ConsumerState<AdminDashboardTab> {
     final items = <(IconData, String, String)>[
       (Icons.people_alt_outlined, 'Users', '${s.users}'),
       (Icons.admin_panel_settings_outlined, 'Admins', '${s.admins}'),
-      (Icons.person_add_alt_outlined, 'New users (7 days)', '${s.newUsers7Days}'),
+      (
+        Icons.person_add_alt_outlined,
+        'New users (7 days)',
+        '${s.newUsers7Days}',
+      ),
       (Icons.task_alt_outlined, 'Lessons completed', '${s.completedLessons}'),
       (Icons.menu_book_outlined, 'Lessons', '${s.lessons}'),
       (Icons.quiz_outlined, 'Quiz attempts', '${s.quizSubmissions}'),
       (Icons.verified_outlined, 'Pass rate', '${s.passRate}%'),
-      (Icons.insights_outlined, 'Avg score',
-          '${s.averageScore.toStringAsFixed(0)}%'),
+      (
+        Icons.insights_outlined,
+        'Avg score',
+        '${s.averageScore.toStringAsFixed(0)}%',
+      ),
     ];
     return GridView.count(
       crossAxisCount: 2,
@@ -155,82 +175,18 @@ class _AdminDashboardTabState extends ConsumerState<AdminDashboardTab> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Icon(icon, size: 22),
-                  Text(value,
-                      style: Theme.of(context).textTheme.headlineSmall
-                          ?.copyWith(fontWeight: FontWeight.w700)),
+                  Text(
+                    value,
+                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
                   Text(label, style: Theme.of(context).textTheme.bodySmall),
                 ],
               ),
             ),
           ),
       ],
-    );
-  }
-}
-
-/// Full activity log of admin actions.
-class AdminActivityScreen extends ConsumerStatefulWidget {
-  const AdminActivityScreen({super.key});
-
-  @override
-  ConsumerState<AdminActivityScreen> createState() =>
-      _AdminActivityScreenState();
-}
-
-class _AdminActivityScreenState extends ConsumerState<AdminActivityScreen> {
-  List<AuditEntry>? _logs;
-  String? _error;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    setState(() => _error = null);
-    try {
-      final logs = await ref.read(apiServiceProvider).fetchAuditLogs();
-      if (mounted) setState(() => _logs = logs);
-    } catch (e) {
-      if (mounted && _logs == null) setState(() => _error = friendlyError(e));
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    ref.listen(refreshTickProvider, (_, __) => _load());
-    final logs = _logs;
-    return Scaffold(
-      appBar: AppBar(title: const Text('Activity log')),
-      body: _error != null
-          ? Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(_error!, textAlign: TextAlign.center),
-                  const SizedBox(height: 12),
-                  FilledButton.tonal(
-                    onPressed: _load,
-                    child: const Text('Retry'),
-                  ),
-                ],
-              ),
-            )
-          : logs == null
-              ? const Center(child: CircularProgressIndicator())
-              : logs.isEmpty
-                  ? const Center(child: Text('No activity recorded yet.'))
-                  : RefreshIndicator(
-                      onRefresh: _load,
-                      child: ListView.separated(
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        padding: const EdgeInsets.all(16),
-                        itemCount: logs.length,
-                        separatorBuilder: (_, _) => const Divider(height: 1),
-                        itemBuilder: (_, i) => _ActivityTile(entry: logs[i]),
-                      ),
-                    ),
     );
   }
 }

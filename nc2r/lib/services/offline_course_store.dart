@@ -127,6 +127,7 @@ class OfflineCourseStore {
     ).map((byte) => byte.toRadixString(16).padLeft(2, '0')).join(),
     'type': type,
     'target_id': targetId,
+    'occurred_at': DateTime.now().toUtc().toIso8601String(),
     'learning_reset_version': learningResetVersion,
     if (answers != null)
       'answers': answers.map((key, value) => MapEntry(key.toString(), value)),

@@ -136,6 +136,9 @@ class OfflineDownloadController extends StateNotifier<OfflineDownloadStatus?> {
       if (ref.read(authProvider).value?.id != userId) {
         throw StateError('The signed-in user changed.');
       }
+      await ref
+          .read(apiServiceProvider)
+          .recordActivity('Downloaded video for lesson #$lessonId');
     });
   }
 

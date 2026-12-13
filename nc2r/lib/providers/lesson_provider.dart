@@ -31,10 +31,6 @@ class LessonNotifier extends AsyncNotifier<List<Lesson>> {
       () => ref.read(apiServiceProvider).fetchLessons(),
     );
     if (ref.read(authProvider).value?.id != userId) return;
-    final certificate = ref.read(apiServiceProvider).latestSyncedCertificate;
-    if (certificate != null) {
-      ref.read(authProvider.notifier).setCertificate(certificate);
-    }
     state = result.hasError && previous != null
         ? AsyncValue.data(previous)
         : result;

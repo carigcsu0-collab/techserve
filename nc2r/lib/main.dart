@@ -10,8 +10,10 @@ import 'screens/admin_shell.dart';
 import 'screens/learner_shell.dart';
 import 'screens/login_screen.dart';
 import 'screens/splash_screen.dart';
+import 'screens/viewer_shell.dart';
 import 'services/update_service.dart';
 import 'widgets/push_registration.dart';
+import 'widgets/activity_page.dart';
 
 void main() {
   runApp(const ProviderScope(child: NC2RApp()));
@@ -33,7 +35,7 @@ class NC2RApp extends ConsumerWidget {
       themeMode: ref.watch(themeModeProvider),
       theme: _buildTheme(Brightness.light),
       darkTheme: _buildTheme(Brightness.dark),
-      navigatorObservers: [_updateObserver],
+      navigatorObservers: [_updateObserver, activityRouteObserver],
       home: const AuthGate(),
     );
   }
@@ -179,6 +181,13 @@ class _AuthGateState extends ConsumerState<AuthGate>
       } else if (user.isAdmin) {
         child = PushRegistration(userId: user.id, child: const AdminShell());
         stateKey = 'admin-${user.id}';
+      } else if (user.isViewer) {
+        child = PushRegistration(
+          userId: user.id,
+          enablePush: false,
+          child: const ViewerShell(),
+        );
+        stateKey = 'viewer-${user.id}';
       } else {
         child = PushRegistration(userId: user.id, child: const LearnerShell());
         stateKey = 'learner-${user.id}';

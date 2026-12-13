@@ -9,25 +9,53 @@ import '../providers/lesson_provider.dart';
 import '../providers/offline_download_provider.dart';
 import '../services/error_messages.dart';
 import '../widgets/app_drawer.dart';
+import '../widgets/activity_page.dart';
 import '../widgets/app_page_route.dart';
 import '../widgets/qualification_card.dart';
 import '../widgets/offline_download_status_tile.dart';
-import 'certificate_screen.dart';
 import 'lesson_detail_screen.dart';
 import 'notifications_screen.dart';
 import 'profile_screen.dart';
 import 'qualification_detail_screen.dart';
 
 /// Bottom-navigation shell for learners: Home, Explore, My Learning, Profile.
-class LearnerShell extends StatefulWidget {
+class LearnerShell extends ConsumerStatefulWidget {
   const LearnerShell({super.key});
 
   @override
-  State<LearnerShell> createState() => _LearnerShellState();
+  ConsumerState<LearnerShell> createState() => _LearnerShellState();
 }
 
-class _LearnerShellState extends State<LearnerShell> {
+class _LearnerShellState extends ConsumerState<LearnerShell> with RouteAware {
   int _index = 0;
+  PageRoute<dynamic>? _route;
+  static const _tabs = ['Home', 'Explore', 'My Learning', 'Profile'];
+
+  @override
+  void initState() {
+    super.initState();
+    trackActivity(ref, _tabs[_index], screen: true);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (route is PageRoute<dynamic> && route != _route) {
+      if (_route != null) activityRouteObserver.unsubscribe(this);
+      _route = route;
+      activityRouteObserver.subscribe(this, route);
+    }
+  }
+
+  @override
+  void didPopNext() => trackActivity(ref, _tabs[_index], screen: true);
+
+  @override
+  void dispose() {
+    activityRouteObserver.unsubscribe(this);
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -43,7 +71,10 @@ class _LearnerShellState extends State<LearnerShell> {
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _index,
-        onDestinationSelected: (i) => setState(() => _index = i),
+        onDestinationSelected: (i) {
+          if (i != _index) trackActivity(ref, _tabs[i], screen: true);
+          setState(() => _index = i);
+        },
         destinations: const [
           NavigationDestination(
             icon: Icon(Icons.home_outlined),
@@ -114,17 +145,6 @@ class _HomeTab extends ConsumerWidget {
         title: const Text('TechServe'),
         actions: [
           const NotificationsButton(),
-          if (user?.certificateUrl != null)
-            IconButton(
-              icon: const Icon(Icons.workspace_premium),
-              tooltip: 'View certificate',
-              onPressed: () => Navigator.of(context).push(
-                FadePageRoute(
-                  builder: (_) =>
-                      CertificateScreen(certificateUrl: user!.certificateUrl!),
-                ),
-              ),
-            ),
           IconButton(
             icon: const Icon(Icons.logout),
             tooltip: 'Log out',
@@ -236,7 +256,7 @@ class _ContinueCard extends StatelessWidget {
           title: Text(done ? 'All lessons completed' : 'No lessons yet'),
           subtitle: Text(
             done
-                ? 'Great work. Check My Learning for your certificates.'
+                ? 'Great work. You completed all lessons.'
                 : 'Lessons will appear here once your admin adds them.',
           ),
         ),
@@ -253,7 +273,10 @@ class _ContinueCard extends StatelessWidget {
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
         onTap: () => Navigator.of(context).push(
-          SlidePageRoute(builder: (_) => LessonDetailScreen(lesson: next)),
+          SlidePageRoute(
+            activityName: 'Lesson #${next.id}',
+            builder: (_) => LessonDetailScreen(lesson: next),
+          ),
         ),
         child: Padding(
           padding: const EdgeInsets.all(16),
@@ -287,6 +310,7 @@ class _ContinueCard extends StatelessWidget {
                 child: FilledButton.icon(
                   onPressed: () => Navigator.of(context).push(
                     SlidePageRoute(
+                      activityName: 'Lesson #${next.id}',
                       builder: (_) => LessonDetailScreen(lesson: next),
                     ),
                   ),
@@ -352,27 +376,11 @@ class _MyLearningTab extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final user = ref.watch(authProvider).value;
     final qualifications = ref.watch(qualificationsProvider);
 
     return Scaffold(
       drawer: const AppDrawer(),
-      appBar: AppBar(
-        title: const Text('My Learning'),
-        actions: [
-          if (user?.certificateUrl != null)
-            IconButton(
-              icon: const Icon(Icons.workspace_premium),
-              tooltip: 'View certificate',
-              onPressed: () => Navigator.of(context).push(
-                FadePageRoute(
-                  builder: (_) =>
-                      CertificateScreen(certificateUrl: user!.certificateUrl!),
-                ),
-              ),
-            ),
-        ],
-      ),
+      appBar: AppBar(title: const Text('My Learning')),
       body: RefreshIndicator(
         onRefresh: () async {
           ref.invalidate(qualificationsProvider);
@@ -456,6 +464,7 @@ class _SectionTitle extends StatelessWidget {
 void _openQualification(BuildContext context, Qualification q) {
   Navigator.of(context).push(
     SlidePageRoute(
+      activityName: 'Qualification #${q.id}',
       builder: (_) => QualificationDetailScreen(
         qualificationId: q.id,
         fallbackTitle: q.title,

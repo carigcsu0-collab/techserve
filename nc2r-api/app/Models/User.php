@@ -54,6 +54,7 @@ class User extends Authenticatable
         'email_otp_attempts',
         'password_setup_hash',
         'password_setup_expires_at',
+        'certificate_url',
     ];
 
     /**

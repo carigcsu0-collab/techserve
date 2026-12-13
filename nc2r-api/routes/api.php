@@ -11,6 +11,7 @@ use App\Http\Controllers\Api\Admin\QuestionController as AdminQuestionController
 use App\Http\Controllers\Api\Admin\QuizController as AdminQuizController;
 use App\Http\Controllers\Api\Admin\UserController as AdminUserController;
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\ActivityController;
 use App\Http\Controllers\Api\ExamController;
 use App\Http\Controllers\Api\LessonController;
 use App\Http\Controllers\Api\OfflineController;
@@ -30,7 +31,8 @@ Route::post('/resend-verification', [AuthController::class, 'resendVerification'
 Route::post('/auth/google', [SocialAuthController::class, 'google'])->middleware('throttle:20,1');
 Route::post('/auth/facebook', [SocialAuthController::class, 'facebook'])->middleware('throttle:20,1');
 
-Route::middleware('auth:sanctum')->group(function () {
+Route::middleware(['auth:sanctum', 'viewer.scope', 'activity'])->group(function () {
+    Route::post('/activity/screens', [ActivityController::class, 'store']);
     Route::get('/user', function (Request $request) {
         return $request->user();
     });
@@ -56,13 +58,18 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/exams/{exam}/submit', [ExamController::class, 'submit']);
 });
 
-Route::middleware(['auth:sanctum', 'admin'])->prefix('admin')->group(function () {
+Route::middleware(['auth:sanctum', 'monitor', 'activity'])->prefix('admin')->group(function () {
+    Route::get('/activity-logs', [ActivityController::class, 'index']);
+    Route::get('/users', [AdminUserController::class, 'index']);
+    Route::get('/users/{user}/avatar', [AdminUserController::class, 'avatar']);
+    Route::get('/users/{user}', [AdminUserController::class, 'show']);
+});
+
+Route::middleware(['auth:sanctum', 'admin', 'activity'])->prefix('admin')->group(function () {
     Route::get('/dashboard', [AdminDashboardController::class, 'index']);
     Route::get('/audit-logs', [AdminAuditLogController::class, 'index']);
     Route::post('/announcements', [AdminAnnouncementController::class, 'store']);
 
-    Route::get('/users', [AdminUserController::class, 'index']);
-    Route::get('/users/{user}', [AdminUserController::class, 'show']);
     Route::post('/users', [AdminUserController::class, 'store']);
     Route::put('/users/{user}', [AdminUserController::class, 'update']);
     Route::post('/users/{user}/reset-learning', [AdminUserController::class, 'resetLearning']);

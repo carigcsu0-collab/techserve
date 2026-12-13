@@ -6,7 +6,6 @@ import '../models/quiz.dart';
 import '../models/quiz_result.dart';
 import '../models/quiz_submission.dart';
 import 'api_provider.dart';
-import 'auth_provider.dart';
 import 'lesson_provider.dart';
 import 'refresh_provider.dart';
 
@@ -17,21 +16,22 @@ final quizProvider = FutureProvider.autoDispose.family<Quiz, int>(
 );
 
 /// Admin-only: learner submissions for a quiz, with per-answer grading.
-final quizSubmissionsProvider =
-    FutureProvider.autoDispose.family<List<QuizSubmission>, int>((ref, quizId) {
-  ref.watch(refreshTickProvider);
-  return ref.read(apiServiceProvider).quizSubmissions(quizId);
-});
+final quizSubmissionsProvider = FutureProvider.autoDispose
+    .family<List<QuizSubmission>, int>((ref, quizId) {
+      ref.watch(refreshTickProvider);
+      return ref.read(apiServiceProvider).quizSubmissions(quizId);
+    });
 
-/// Handles quiz submission. On a pass it updates lesson progress
-/// (instant unlock) and stores the certificate on the user when the
-/// whole course is finished.
+/// Handles quiz submission and updates lesson progress on a pass.
 class QuizSubmitNotifier extends AsyncNotifier<QuizResult?> {
   @override
   Future<QuizResult?> build() async => null;
 
   Future<QuizResult?> submit(
-      int lessonId, int quizId, Map<int, String> answers) async {
+    int lessonId,
+    int quizId,
+    Map<int, String> answers,
+  ) async {
     state = const AsyncValue.loading();
 
     final result = await AsyncValue.guard(
@@ -46,10 +46,6 @@ class QuizSubmitNotifier extends AsyncNotifier<QuizResult?> {
       // here (e.g. a dropped connection) must not clobber the optimistic
       // unlock we just applied — see LessonNotifier.refresh().
       unawaited(ref.read(lessonProvider.notifier).refresh());
-
-      if (value.courseCompleted && value.certificateUrl != null) {
-        ref.read(authProvider.notifier).setCertificate(value.certificateUrl!);
-      }
     }
 
     return value;
@@ -59,4 +55,6 @@ class QuizSubmitNotifier extends AsyncNotifier<QuizResult?> {
 }
 
 final quizSubmitProvider =
-    AsyncNotifierProvider<QuizSubmitNotifier, QuizResult?>(QuizSubmitNotifier.new);
+    AsyncNotifierProvider<QuizSubmitNotifier, QuizResult?>(
+      QuizSubmitNotifier.new,
+    );

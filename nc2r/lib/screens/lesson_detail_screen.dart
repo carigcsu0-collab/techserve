@@ -149,6 +149,8 @@ class LessonDetailScreen extends ConsumerWidget {
                       onPressed: liveLesson.hasQuiz
                           ? () => Navigator.of(context).push(
                               SlidePageRoute(
+                                activityName:
+                                    'Quiz for lesson #${liveLesson.id}',
                                 builder: (_) => QuizScreen(lesson: liveLesson),
                               ),
                             )
@@ -156,14 +158,9 @@ class LessonDetailScreen extends ConsumerWidget {
                               final navigator = Navigator.of(context);
                               final messenger = ScaffoldMessenger.of(context);
                               try {
-                                final certificate = await ref
+                                await ref
                                     .read(apiServiceProvider)
                                     .completeLesson(liveLesson.id);
-                                if (certificate != null) {
-                                  ref
-                                      .read(authProvider.notifier)
-                                      .setCertificate(certificate);
-                                }
                                 ref
                                     .read(lessonProvider.notifier)
                                     .applyQuizPass(liveLesson.id);

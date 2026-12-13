@@ -286,7 +286,6 @@ void main() {
     final types = adapter.actions.map((action) => action['type']).toList();
     expect(types.sublist(types.length - 4), ['exam', 'quiz', 'lesson', 'exam']);
     expect(adapter.actions[0]['action_id'], adapter.actions[1]['action_id']);
-    expect(api.latestSyncedCertificate, 'https://example.test/certificate.pdf');
   });
 
   test('a failed pre-test opens lessons but a failed quiz does not', () async {

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../widgets/activity_page.dart';
+import '../widgets/profile_avatar.dart';
 
 import '../models/admin_models.dart';
 import '../providers/api_provider.dart';
@@ -43,8 +45,9 @@ class _AdminUsersTabState extends ConsumerState<AdminUsersTab> {
       });
     }
     try {
-      final users =
-          await ref.read(apiServiceProvider).fetchUsers(query: _query);
+      final users = await ref
+          .read(apiServiceProvider)
+          .fetchUsers(query: _query);
       if (mounted) setState(() => _users = users);
     } catch (e) {
       if (mounted && !silent) setState(() => _error = friendlyError(e));
@@ -60,8 +63,9 @@ class _AdminUsersTabState extends ConsumerState<AdminUsersTab> {
 
   void _showError(Object e) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(friendlyError(e))));
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(friendlyError(e))));
   }
 
   Future<void> _openEditor({ManagedUser? existing}) async {
@@ -127,13 +131,16 @@ class _AdminUsersTabState extends ConsumerState<AdminUsersTab> {
   @override
   Widget build(BuildContext context) {
     ref.listen(refreshTickProvider, (_, __) => _load(silent: true));
+    final canManage = ref.watch(authProvider).value?.isAdmin == true;
     return Scaffold(
       appBar: AppBar(title: const Text('Users')),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _openEditor(),
-        icon: const Icon(Icons.person_add_alt_1),
-        label: const Text('Add user'),
-      ),
+      floatingActionButton: canManage
+          ? FloatingActionButton.extended(
+              onPressed: () => _openEditor(),
+              icon: const Icon(Icons.person_add_alt_1),
+              label: const Text('Add user'),
+            )
+          : null,
       body: Column(
         children: [
           Padding(
@@ -185,36 +192,39 @@ class _AdminUsersTabState extends ConsumerState<AdminUsersTab> {
         itemCount: _users.length,
         itemBuilder: (context, index) {
           final u = _users[index];
+          final canManage = ref.read(authProvider).value?.isAdmin == true;
           return ListTile(
-            leading: CircleAvatar(
-              child: Text(u.name.isEmpty ? '?' : u.name[0].toUpperCase()),
-            ),
+            leading: ProfileAvatar(name: u.name, url: u.avatarUrl),
             title: Text(u.name),
             subtitle: Text(u.email),
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Chip(
-                  label: Text(u.isAdmin ? 'Admin' : 'Learner'),
+                  label: Text(roleLabel(u.role)),
                   visualDensity: VisualDensity.compact,
                 ),
-                PopupMenuButton<String>(
-                  tooltip: 'More',
-                  onSelected: (value) {
-                    if (value == 'edit') _openEditor(existing: u);
-                    if (value == 'delete') _delete(u);
-                  },
-                  itemBuilder: (_) => const [
-                    PopupMenuItem(value: 'edit', child: Text('Edit')),
-                    PopupMenuItem(value: 'delete', child: Text('Delete')),
-                  ],
-                ),
+                if (canManage)
+                  PopupMenuButton<String>(
+                    tooltip: 'More',
+                    onSelected: (value) {
+                      if (value == 'edit') _openEditor(existing: u);
+                      if (value == 'delete') _delete(u);
+                    },
+                    itemBuilder: (_) => const [
+                      PopupMenuItem(value: 'edit', child: Text('Edit')),
+                      PopupMenuItem(value: 'delete', child: Text('Delete')),
+                    ],
+                  ),
               ],
             ),
             onTap: () async {
               final changed = await Navigator.of(context).push<bool>(
                 MaterialPageRoute(
-                  builder: (_) => AdminUserDetailScreen(userId: u.id),
+                  builder: (_) => ActivityPage(
+                    name: 'Admin user #${u.id}',
+                    child: AdminUserDetailScreen(userId: u.id),
+                  ),
                 ),
               );
               if (changed == true) _load();
@@ -306,6 +316,7 @@ class _UserDialogState extends State<_UserDialog> {
                 items: const [
                   DropdownMenuItem(value: 'user', child: Text('Learner')),
                   DropdownMenuItem(value: 'admin', child: Text('Admin')),
+                  DropdownMenuItem(value: 'viewer', child: Text('Viewer')),
                 ],
                 onChanged: (v) => setState(() => _role = v ?? 'user'),
               ),
@@ -380,8 +391,9 @@ class _AdminUserDetailScreenState extends ConsumerState<AdminUserDetailScreen> {
 
   Future<void> _load() async {
     try {
-      final detail =
-          await ref.read(apiServiceProvider).fetchUserDetail(widget.userId);
+      final detail = await ref
+          .read(apiServiceProvider)
+          .fetchUserDetail(widget.userId);
       if (mounted) setState(() => _detail = detail);
     } catch (e) {
       if (mounted && _detail == null) setState(() => _error = friendlyError(e));
@@ -395,15 +407,14 @@ class _AdminUserDetailScreenState extends ConsumerState<AdminUserDetailScreen> {
     ).showSnackBar(SnackBar(content: Text(friendlyError(error))));
   }
 
-  Future<void> _setRole(bool makeAdmin) async {
+  Future<void> _setRole(String role) async {
     final detail = _detail;
     if (detail == null) return;
     setState(() => _saving = true);
     try {
-      final updated = await ref.read(apiServiceProvider).updateUserRole(
-            detail.user.id,
-            makeAdmin ? 'admin' : 'user',
-          );
+      final updated = await ref
+          .read(apiServiceProvider)
+          .updateUserRole(detail.user.id, role);
       if (!mounted) return;
       setState(() {
         _roleChanged = true;
@@ -417,8 +428,9 @@ class _AdminUserDetailScreenState extends ConsumerState<AdminUserDetailScreen> {
       });
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(friendlyError(e))));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(friendlyError(e))));
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -479,109 +491,129 @@ class _AdminUserDetailScreenState extends ConsumerState<AdminUserDetailScreen> {
     final detail = _detail;
 
     return Scaffold(
-        appBar: AppBar(
-          title: const Text('User'),
-          leading: BackButton(
-            onPressed: () => Navigator.of(context).pop(_roleChanged),
-          ),
+      appBar: AppBar(
+        title: const Text('User'),
+        leading: BackButton(
+          onPressed: () => Navigator.of(context).pop(_roleChanged),
         ),
-        body: _error != null
-            ? Center(child: Text(_error!))
-            : detail == null
-                ? const Center(child: CircularProgressIndicator())
-                : ListView(
-                    padding: const EdgeInsets.all(16),
-                    children: [
-                      Text(detail.user.name,
-                          style: theme.textTheme.headlineSmall
-                              ?.copyWith(fontWeight: FontWeight.w700)),
-                      Text(detail.user.email),
-                      const SizedBox(height: 16),
-                      Card(
-                        child: SwitchListTile(
-                          title: const Text('Administrator'),
-                          subtitle: Text(
-                            me?.id == detail.user.id
-                                ? "You can't change your own role."
-                                : 'Admins can manage lessons and users.',
-                          ),
-                          value: detail.user.isAdmin,
-                          onChanged: _saving || me?.id == detail.user.id
-                              ? null
-                              : _setRole,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Card(
-                        child: Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Reset learning data',
-                                style: theme.textTheme.titleMedium,
-                              ),
-                              const SizedBox(height: 4),
-                              const Text(
-                                'Clears lesson progress, quiz and exam attempts, '
-                                'and the earned certificate for this learner.',
-                              ),
-                              const SizedBox(height: 12),
-                              OutlinedButton.icon(
-                                onPressed:
-                                    _saving ? null : _resetLearningData,
-                                icon: const Icon(Icons.restart_alt),
-                                label: Text(
-                                  _saving
-                                      ? 'Resetting...'
-                                      : 'Reset learning data',
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      Text('Progress', style: theme.textTheme.titleMedium),
-                      const SizedBox(height: 8),
-                      LinearProgressIndicator(
-                        value: detail.totalLessons == 0
-                            ? 0
-                            : detail.completedCount / detail.totalLessons,
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        '${detail.completedCount} of ${detail.totalLessons} '
-                        'lessons completed',
-                      ),
-                      if (detail.completedTitles.isNotEmpty) ...[
-                        const SizedBox(height: 8),
-                        for (final t in detail.completedTitles)
-                          Text('✓ $t'),
-                      ],
-                      const SizedBox(height: 24),
-                      Text('Quiz attempts',
-                          style: theme.textTheme.titleMedium),
-                      const SizedBox(height: 8),
-                      if (detail.attempts.isEmpty)
-                        const Text('No quiz attempts yet.'),
-                      for (final a in detail.attempts)
-                        ListTile(
-                          contentPadding: EdgeInsets.zero,
-                          leading: Icon(
-                            a.passed ? Icons.check_circle : Icons.cancel,
-                            color: a.passed ? Colors.green : Colors.red,
-                          ),
-                          title: Text(a.lessonTitle),
-                          subtitle: Text(
-                            'Score ${a.score}%'
-                            '${a.createdAt == null ? '' : ' · ${_date(a.createdAt!)}'}',
-                          ),
-                        ),
-                    ],
+      ),
+      body: _error != null
+          ? Center(child: Text(_error!))
+          : detail == null
+          ? const Center(child: CircularProgressIndicator())
+          : ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                Text(
+                  detail.user.name,
+                  style: theme.textTheme.headlineSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
                   ),
-      );
+                ),
+                Text(detail.user.email),
+                Text(roleLabel(detail.user.role)),
+                ProfileAvatar(
+                  name: detail.user.name,
+                  url: detail.user.avatarUrl,
+                ),
+                const SizedBox(height: 16),
+                if (me?.isAdmin == true) ...[
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: DropdownButtonFormField<String>(
+                        key: ValueKey(detail.user.role),
+                        initialValue: detail.user.role,
+                        decoration: const InputDecoration(labelText: 'Role'),
+                        items: const [
+                          DropdownMenuItem(
+                            value: 'user',
+                            child: Text('Learner'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'admin',
+                            child: Text('Admin'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'viewer',
+                            child: Text('Viewer'),
+                          ),
+                        ],
+                        onChanged: _saving || me?.id == detail.user.id
+                            ? null
+                            : (role) {
+                                if (role != null) _setRole(role);
+                              },
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Reset learning data',
+                            style: theme.textTheme.titleMedium,
+                          ),
+                          const SizedBox(height: 4),
+                          const Text(
+                            'Clears lesson progress, quiz and exam attempts, '
+                            'and any existing certificate for this learner.',
+                          ),
+                          const SizedBox(height: 12),
+                          OutlinedButton.icon(
+                            onPressed: _saving ? null : _resetLearningData,
+                            icon: const Icon(Icons.restart_alt),
+                            label: Text(
+                              _saving ? 'Resetting...' : 'Reset learning data',
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 16),
+                Text('Progress', style: theme.textTheme.titleMedium),
+                const SizedBox(height: 8),
+                LinearProgressIndicator(
+                  value: detail.totalLessons == 0
+                      ? 0
+                      : detail.completedCount / detail.totalLessons,
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  '${detail.completedCount} of ${detail.totalLessons} '
+                  'lessons completed',
+                ),
+                if (detail.completedTitles.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  for (final t in detail.completedTitles) Text('✓ $t'),
+                ],
+                const SizedBox(height: 24),
+                Text('Quiz attempts', style: theme.textTheme.titleMedium),
+                const SizedBox(height: 8),
+                if (detail.attempts.isEmpty)
+                  const Text('No quiz attempts yet.'),
+                for (final a in detail.attempts)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(
+                      a.passed ? Icons.check_circle : Icons.cancel,
+                      color: a.passed ? Colors.green : Colors.red,
+                    ),
+                    title: Text(a.lessonTitle),
+                    subtitle: Text(
+                      'Score ${a.score}%'
+                      '${a.createdAt == null ? '' : ' · ${_date(a.createdAt!)}'}',
+                    ),
+                  ),
+              ],
+            ),
+    );
   }
 }
 

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Models\UserActivityLog;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -81,8 +82,8 @@ class SocialAuthController extends Controller
         $user = User::where($column, $providerId)->first();
 
         if (! $user && $user = User::where('email', $email)->first()) {
-            // Facebook emails are not always verified, so never let them take over an admin account.
-            if ($column === 'facebook_id' && $user->role === 'admin') {
+            // Facebook emails are not always verified, so protect privileged accounts.
+            if ($column === 'facebook_id' && in_array($user->role, ['admin', 'viewer'], true)) {
                 throw ValidationException::withMessages([
                     'access_token' => ['This account cannot be linked to Facebook. Sign in with your password or Google.'],
                 ]);
@@ -102,6 +103,8 @@ class SocialAuthController extends Controller
             ]);
             $user->forceFill([$column => $providerId, 'email_verified_at' => now()])->save();
         }
+
+        UserActivityLog::record($user, $column === 'google_id' ? 'Signed in with Google' : 'Signed in with Facebook');
 
         return response()->json([
             'token' => $user->createToken('flutter')->plainTextToken,
