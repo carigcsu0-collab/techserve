@@ -79,8 +79,11 @@ Enroll in Play App Signing when creating the Play Console release. Build an
 Android App Bundle with `flutter build appbundle --release`; the output is
 `build/app/outputs/bundle/release/app-release.aab`. Upload that bundle to Play
 Console. Google Play distributes signed installs and updates, subject to each
-user's Play Store auto-update settings. Android no longer downloads APK updates
-directly from GitHub.
+user's Play Store auto-update settings. Android also offers **Settings > Check
+for updates**, which checks the latest GitHub release and opens the Google Play
+listing when a newer version is found. The matching version must be published
+on Google Play before it can be installed there; APK installation from GitHub
+is not performed by the app.
 
 The Android application ID changed from `com.example.nc2r` to
 `com.cagayanstateuniversity.techserve`. Register the new ID in Firebase and
@@ -115,6 +118,13 @@ offline course downloads. Directly downloadable HTTP(S) media is required;
 streaming playlists and HTML pages are not supported.
 
 A new Flutter project.
+
+## Windows lesson video
+
+Windows lesson videos use Windows Media Foundation and require a video format
+supported by the device. Direct MP4 videos can be played; HLS (`.m3u8`)
+streams are not supported. If an MP4 fails, check that its codecs are
+available in Windows and that the video URL is reachable from the device.
 
 ## Getting Started
 
